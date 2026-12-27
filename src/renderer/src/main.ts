@@ -3,9 +3,19 @@ import { initGpu } from './gpu/device'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!
 const status = document.querySelector<HTMLDivElement>('#status')!
+const errorBox = document.querySelector<HTMLDivElement>('#error')!
+
+function showError(message: string): void {
+  errorBox.textContent = message
+  console.error(message)
+}
 
 async function start(): Promise<void> {
   const { device, name } = await initGpu()
+  device.lost.then((info) => showError(`Carte graphique perdue : ${info.message}`))
+  device.addEventListener('uncapturederror', (event) => {
+    showError(`Erreur GPU : ${event.error.message}`)
+  })
   const context = canvas.getContext('webgpu')!
   context.configure({ device, format: navigator.gpu.getPreferredCanvasFormat() })
 
@@ -31,13 +41,6 @@ async function start(): Promise<void> {
   const computeOk = await testCompute(device)
   status.textContent += computeOk ? " | compute OK" : " | compute en échec"
   console.info(status.textContent)
-
-  device.lost.then((info) => {
-    status.textContent = `Carte graphique perdue : ${info.message}`
-  })
 }
 
-start().catch((error: Error) => {
-  status.textContent = error.message
-  console.error(error)
-})
+start().catch((error: Error) => showError(error.message))
