@@ -8,7 +8,7 @@ export interface Grid {
 export function createGrid(device: GPUDevice, size: number, seed: number): Grid {
     const buffer = device.createBuffer({
         size: size ** 3 * Uint32Array.BYTES_PER_ELEMENT,
-        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST
     })
     const params = device.createBuffer({
         size: 8,

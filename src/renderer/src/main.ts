@@ -5,6 +5,7 @@ import { initGpu } from './gpu/device'
 import { initialOrbit } from './render/camera'
 import { attachControls } from './ui/controls'
 import { createPanel } from './ui/panel'
+import { createSimulation } from './sim/simulation'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!
 const status = document.querySelector<HTMLDivElement>('#status')!
@@ -36,6 +37,17 @@ async function start(): Promise<void> {
   status.textContent = `WebGPU actif : ${name}`
   console.table(countTypes(await readGrid(device, grid)))
   console.info(status.textContent)
+
+  // Espace : un tick de plus.
+  const step = createSimulation(device, grid, 1234)
+  window.addEventListener('keydown', (e) => {
+    if (e.code !== 'Space') return
+    e.preventDefault()
+    const tick = step()
+    status.textContent = `WebGPU actif : ${name} | tick ${tick}`
+    redraw()
+  })
+
 }
 
 start().catch((error: Error) => showError(error.message))
