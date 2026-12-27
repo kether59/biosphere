@@ -1,0 +1,15 @@
+appId: com.kether59.biosphere3d
+productName: Biosphere3D
+directories:
+  output: dist
+files:
+  - out/**
+  - package.json
+win:
+  target:
+    - nsis      # installateur
+    - portable  # exécutable sans installation
+nsis:
+  artifactName: ${productName}-Setup-${version}.${ext}
+portable:
+  artifactName: ${productName}-${version}-portable.${ext}
