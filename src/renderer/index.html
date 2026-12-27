@@ -9,12 +9,15 @@
       canvas { width: 100%; height: 100%; display: block; }
       #status { position: fixed; top: 12px; left: 12px; }
       #error { position: fixed; top: 40px; left: 12px; color: #ff6b6b; }
+      #panel { position: fixed; top: 70px; left: 12px; padding: 8px; background: #000a; border-radius: 6px; }
+      #panel label { display: block; }
     </style>
   </head>
   <body>
     <canvas id="view"></canvas>
     <div id="status">Initialisation de WebGPU…</div>
     <div id="error"></div>
+    <div id="panel"></div>
     <script type="module" src="./src/main.ts"></script>
   </body>
 </html>

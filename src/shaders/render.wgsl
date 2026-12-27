@@ -10,6 +10,12 @@ struct Camera {
 
 @group(0) @binding(0) var<uniform> camera: Camera;
 @group(0) @binding(1) var<storage, read> grid: array<u32>;
+struct Filter {
+  cut: vec3f,
+  mask: u32,
+}
+
+@group(0) @binding(2) var<uniform> filters: Filter;
 
 struct VertexOut {
   @builtin(position) position: vec4f,
@@ -47,7 +53,7 @@ fn fs(in: VertexOut) -> @location(0) vec4f {
   // Entrée et sortie du rayon dans le cube [0, n].
   let inverse = 1.0 / dir;
   let t0 = -origin * inverse;
-  let t1 = (vec3f(n) - origin) * inverse;
+  let t1 = (filters.cut - origin) * inverse;
   let near = min(t0, t1);
   let far = max(t0, t1);
   let tEnter = max(max(near.x, near.y), max(near.z, 0.0));
@@ -58,7 +64,7 @@ fn fs(in: VertexOut) -> @location(0) vec4f {
 
   // DDA : on avance d'un voxel à la fois le long du rayon.
   let start = origin + dir * (tEnter + 0.001);
-  var voxel = vec3i(clamp(floor(start), vec3f(0.0), vec3f(n - 1.0)));
+  var voxel = vec3i(clamp(floor(start), vec3f(0.0), filters.cut - 1.0));
   let stepDir = vec3i(sign(dir));
   let tDelta = abs(inverse);
   var tMax = (vec3f(voxel) + max(sign(dir), vec3f(0.0)) - origin) * inverse;
@@ -68,13 +74,20 @@ fn fs(in: VertexOut) -> @location(0) vec4f {
   else if (near.y >= near.z) { axis = 1; }
 
   let size = i32(n);
+  let cutI = vec3i(filters.cut);
+  let maxBound = min(vec3i(size), cutI);
+
   for (var i = 0; i < 3 * size; i++) {
-    let cell = grid[voxel.x + voxel.y * size + voxel.z * size * size];
+    if (any(voxel < vec3i(0)) || any(voxel >= maxBound)) {
+      break;
+    }
+    let idx = voxel.x + voxel.y * size + voxel.z * size * size;
+    let cell = grid[idx];
     let kind = cell & 7u;
-    if (kind != 0u) {
+    if (kind != 0u && (filters.mask & (1u << kind)) != 0u) {
       var shade = 0.6;
-      if (axis == 1) { shade = 1.0; }
-      else if (axis == 2) { shade = 0.8; }
+      if (axis == 0) { shade = 1.0; }
+      else if (axis == 1) { shade = 0.8; }
       return vec4f(color(kind) * shade, 1.0);
     }
     if (tMax.x < tMax.y && tMax.x < tMax.z) { axis = 0; }
@@ -82,9 +95,6 @@ fn fs(in: VertexOut) -> @location(0) vec4f {
     else { axis = 2; }
     voxel[axis] += stepDir[axis];
     tMax[axis] += tDelta[axis];
-    if (voxel[axis] < 0 || voxel[axis] >= size) {
-      break;
-    }
   }
   return background;
 }

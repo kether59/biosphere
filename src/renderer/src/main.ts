@@ -4,6 +4,7 @@ import { countTypes } from './sim/stats'
 import { initGpu } from './gpu/device'
 import { initialOrbit } from './render/camera'
 import { attachControls } from './ui/controls'
+import { createPanel } from './ui/panel'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!
 const status = document.querySelector<HTMLDivElement>('#status')!
@@ -24,12 +25,14 @@ async function start(): Promise<void> {
   const grid = createGrid(device, 128, 1234)
   const requestDraw = createRenderer(device, canvas, grid)
   let orbit = initialOrbit(grid.size)
+  const filter = createPanel(grid.size, () => redraw())
+  const redraw = (): void => requestDraw(orbit, filter)
   attachControls(canvas, grid.size, orbit, (next) => {
     orbit = next
-    requestDraw(orbit)
+    redraw()
   })
-  window.addEventListener('resize', () => requestDraw(orbit))
-  requestDraw(orbit)
+  window.addEventListener('resize', redraw)
+  redraw()
   status.textContent = `WebGPU actif : ${name}`
   console.table(countTypes(await readGrid(device, grid)))
   console.info(status.textContent)
