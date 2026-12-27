@@ -1,3 +1,4 @@
+import { testCompute } from './gpu/computeTest'
 import { initGpu } from './gpu/device'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!
@@ -27,6 +28,8 @@ async function start(): Promise<void> {
   window.addEventListener('resize', draw)
   draw()
   status.textContent = `WebGPU actif : ${name}`
+  const computeOk = await testCompute(device)
+  status.textContent += computeOk ? " | compute OK" : " | compute en échec"
   console.info(status.textContent)
 
   device.lost.then((info) => {
