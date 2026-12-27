@@ -1,0 +1,24 @@
+# Biosphère 3D : contexte pour Copilot
+
+Simulateur d'écosystème 3D (voxels) en application autonome : Electron, electron-vite, TypeScript strict, WebGPU, WGSL, Vitest. Aucune bibliothèque 3D (pas de three.js).
+
+## Arborescence
+- `src/main`, `src/preload` : Electron (isolation du contexte, sandbox)
+- `src/renderer/src` : `gpu/`, `sim/`, `render/`, `ui/`, `main.ts`
+- `src/shaders` : fichiers `.wgsl`, importés avec `?raw`
+
+## Données
+- Grille N³ dans un storage buffer, un `u32` par cellule, index `x + y*N + z*N*N`.
+- Bits 0-2 : type. Bits 3-7 : énergie (0 à 31). Le reste est réservé.
+- Types : 0 vide, 1 plante (vert), 2 nutriment (marron), 3 végétarien (bleu), 4 carnivore (rouge), 5 obstacle (gris).
+- `sim/cell.ts` fait référence : les shaders reprennent les mêmes valeurs.
+
+## Façon de travailler
+- Un ticket à la fois, sans anticiper les suivants.
+- Avant de coder, lire les fichiers concernés et proposer un plan court.
+- Je veux apprendre : expliquer les points WebGPU et WGSL non évidents.
+- Créer les pipelines et les buffers une seule fois, jamais à chaque image.
+- Tester la logique pure avec Vitest.
+- Terminer par `npm test` et `npm run build`, puis dire ce que je dois vérifier à l'écran.
+- Messages et commentaires en français.
+ 

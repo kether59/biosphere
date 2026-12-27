@@ -1,4 +1,5 @@
-import { testCompute } from './gpu/computeTest'
+import { createGrid, readGrid } from './sim/grid'
+import { countTypes } from './sim/stats'
 import { initGpu } from './gpu/device'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!
@@ -38,8 +39,8 @@ async function start(): Promise<void> {
   window.addEventListener('resize', draw)
   draw()
   status.textContent = `WebGPU actif : ${name}`
-  const computeOk = await testCompute(device)
-  status.textContent += computeOk ? " | compute OK" : " | compute en échec"
+  const grid = createGrid(device, 128, 1234)
+  console.table(countTypes(await readGrid(device, grid)))
   console.info(status.textContent)
 }
 
