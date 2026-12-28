@@ -5,12 +5,22 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'" />
     <title>Biosphère 3D</title>
     <style>
-      html, body { margin: 0; height: 100%; background: #111; color: #eee; font-family: sans-serif; }
+      html, body { margin: 0; height: 100%; background: #111; color: #eee; font-family: system-ui, sans-serif; font-size: 13px; }
       canvas { width: 100%; height: 100%; display: block; }
-      #status { position: fixed; top: 12px; left: 12px; }
-      #error { position: fixed; top: 40px; left: 12px; color: #ff6b6b; }
-      #panel { position: fixed; top: 70px; left: 12px; padding: 8px; background: #000a; border-radius: 6px; }
-      #panel label { display: block; }
+      #status { position: fixed; top: 12px; left: 12px; text-shadow: 0 1px 2px #000; }
+      #error { position: fixed; top: 40px; left: 12px; color: #ff6b6b; max-width: 40vw; }
+      #panel, #rules {
+        position: fixed; padding: 10px 12px; background: #000c; border-radius: 8px;
+        max-height: calc(100vh - 24px); overflow-y: auto; backdrop-filter: blur(4px);
+      }
+      #panel { top: 70px; left: 12px; }
+      #rules { top: 12px; right: 12px; width: 260px; }
+      #panel label, #rules label { display: block; margin: 4px 0; }
+      .panel-title { font-weight: 600; margin-bottom: 6px; }
+      .panel-section { margin-top: 10px; margin-bottom: 4px; color: #9cf; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+      .rule-value { display: inline-block; min-width: 1.8em; color: #8f8; }
+      input[type=range] { width: 110px; vertical-align: middle; }
+      button { margin: 6px 4px 0 0; cursor: pointer; }
     </style>
   </head>
   <body>
@@ -18,6 +28,7 @@
     <div id="status">Initialisation de WebGPU…</div>
     <div id="error"></div>
     <div id="panel"></div>
+    <div id="rules"></div>
     <script type="module" src="./src/main.ts"></script>
   </body>
 </html>
