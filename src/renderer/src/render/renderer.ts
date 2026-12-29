@@ -1,84 +1,197 @@
-import shaderCode from '../../../shaders/render.wgsl?raw'
+import { common, d, setGlobalJITPreference, tgpu } from 'typegpu'
 import type { Grid } from '../sim/grid'
 import type { Filter } from '../ui/panel'
-import { cameraData, type Orbit } from './camera'
 import { DEFAULT_RULES, type Rules } from '../sim/rules'
+import { basis, tanHalfFov, type Orbit } from './camera'
+import { lightingAt } from './lighting'
+import { buildBricks } from './shaders/bricks'
+import { BRICK, Scene, brickLayout, traceLayout } from './shaders/layout'
+import { postFragment, postLayout } from './shaders/post'
+import { traceFragment } from './shaders/trace'
 
-export type DrawFn = (orbit: Orbit, filter: Filter, tick?: number, rules?: Rules) => void
+export type DrawFn = (
+  orbit: Orbit,
+  filter: Filter,
+  tick?: number,
+  rules?: Rules,
+  /** Résolution du lancer de rayons par rapport à l'écran (1 = un rayon par pixel). */
+  scale?: number
+) => void
 
-export function createRenderer(
-  device: GPUDevice,
-  canvas: HTMLCanvasElement,
-  grid: Grid
-): DrawFn {
-  const context = canvas.getContext('webgpu')!
-  const format = navigator.gpu.getPreferredCanvasFormat()
-  context.configure({ device, format })
+// La page interdit l'évaluation de code (CSP) : TypeGPU doit écrire les buffers sans `new Function`.
+setGlobalJITPreference('disabled')
 
-  const module = device.createShaderModule({ code: shaderCode })
-  const pipeline = device.createRenderPipeline({
-    layout: 'auto',
-    vertex: { module, entryPoint: 'vs' },
-    fragment: { module, entryPoint: 'fs', targets: [{ format }] }
-  })
-  const uniform = (size: number): GPUBuffer =>
-    device.createBuffer({ size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
-  const camera = uniform(96)
-  const filters = uniform(16)
-  const env = uniform(16)
-  const bindGroup = device.createBindGroup({
-    layout: pipeline.getBindGroupLayout(0),
-    entries: [
-      { binding: 0, resource: { buffer: camera } },
-      { binding: 1, resource: { buffer: grid.buffer } },
-      { binding: 2, resource: { buffer: filters } },
-      { binding: 3, resource: { buffer: env } }
-    ]
-  })
+const HDR_FORMAT = 'rgba16float'
+/** À l'arrêt, on moyenne ce nombre d'images : contours lisses et ombres douces. */
+const MAX_SAMPLES = 24
+/** Durée d'animation (eau, soleil) après un tick : couvre l'écart entre ticks à 1 tick/s. */
+const ANIMATION_MS = 1200
+const SUN_RADIUS = 0.018
 
-  let latest: [Orbit, Filter, number, Rules]
-  let pending = false
+/** Suite de Halton : des points bien répartis dans [0, 1[. */
+function halton(index: number, base: number): number {
+  let result = 0
+  let fraction = 1
+  for (let i = index; i > 0; i = Math.floor(i / base)) {
+    fraction /= base
+    result += fraction * (i % base)
+  }
+  return result
+}
 
-  const draw = (orbit: Orbit, filter: Filter, tick: number, rules: Rules): void => {
-    canvas.width = Math.max(1, canvas.clientWidth)
-    canvas.height = Math.max(1, canvas.clientHeight)
-    device.queue.writeBuffer(
-      camera,
-      0,
-      cameraData(orbit, grid.dims, canvas.width / canvas.height)
-    )
-    device.queue.writeBuffer(filters, 0, new Float32Array(filter.cut))
-    device.queue.writeBuffer(filters, 12, new Uint32Array([filter.mask]))
-    device.queue.writeBuffer(
-      env,
-      0,
-      new Uint32Array([tick, rules.dayLength, rules.dayPercent, 0])
-    )
+export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, grid: Grid): DrawFn {
+  // TypeGPU se pose sur le GPUDevice existant : la simulation garde son code WebGPU et son WGSL.
+  const root = tgpu.initFromDevice({ device })
+  const context = root.configureContext({ canvas })
 
-    const encoder = device.createCommandEncoder()
-    const pass = encoder.beginRenderPass({
-      colorAttachments: [
-        {
-          view: context.getCurrentTexture().createView(),
-          loadOp: 'clear',
-          storeOp: 'store'
+  const { x, y, z } = grid.dims
+  const brickDims = [x, y, z].map((n) => Math.ceil(n / BRICK)) as [number, number, number]
+  const scene = root.createBuffer(Scene).$usage('uniform')
+  const smoothing = root.createBuffer(d.f32, 1).$usage('uniform')
+  const bricks = root
+    .createBuffer(d.arrayOf(d.u32, brickDims[0] * brickDims[1] * brickDims[2]))
+    .$usage('storage')
+  const linear = root.createSampler({ magFilter: 'linear', minFilter: 'linear' })
+
+  const brickPipeline = root.createComputePipeline({ compute: buildBricks }).with(
+    root.createBindGroup(brickLayout, { scene, cells: grid.buffer, bricks })
+  )
+  const tracePipeline = root
+    .createRenderPipeline({
+      vertex: common.fullScreenTriangle,
+      fragment: traceFragment,
+      targets: {
+        format: HDR_FORMAT,
+        // Moyenne glissante : la constante vaut 1/n pour la n-ième image accumulée.
+        blend: {
+          color: { srcFactor: 'constant', dstFactor: 'one-minus-constant', operation: 'add' },
+          alpha: { srcFactor: 'one', dstFactor: 'zero', operation: 'add' }
         }
-      ]
+      }
     })
-    pass.setPipeline(pipeline)
-    pass.setBindGroup(0, bindGroup)
-    pass.draw(3)
-    pass.end()
-    device.queue.submit([encoder.finish()])
+    .with(root.createBindGroup(traceLayout, { scene, cells: grid.buffer, bricks }))
+  const postPipeline = root.createRenderPipeline({
+    vertex: common.fullScreenTriangle,
+    fragment: postFragment
+  })
+
+  const createTarget = (width: number, height: number) => {
+    const texture = root
+      .createTexture({ size: [width, height], format: HDR_FORMAT })
+      .$usage('render', 'sampled')
+    const bindGroup = root.createBindGroup(postLayout, { hdr: texture, linear, smoothing })
+    return { texture, bindGroup, width, height }
+  }
+  let target: ReturnType<typeof createTarget> | undefined
+
+  let latest: [Orbit, Filter, number, Rules, number] | undefined
+  let pending = false
+  let changed = false
+  let samples = 0
+  let shownTick: number | undefined
+  let animateUntil = 0
+  let previousTime = 0
+  let waterTime = 0
+
+  /** Ajuste le canvas et la cible HDR ; renvoie la cible à utiliser. */
+  const resize = (scale: number) => {
+    const limit = device.limits.maxTextureDimension2D
+    const ratio = window.devicePixelRatio || 1
+    const fit = (size: number): number => Math.min(limit, Math.max(1, Math.round(size)))
+    const width = fit(canvas.clientWidth * ratio)
+    const height = fit(canvas.clientHeight * ratio)
+    // Réassigner la taille efface le canvas : seulement si elle change.
+    if (canvas.width !== width) canvas.width = width
+    if (canvas.height !== height) canvas.height = height
+
+    const traceWidth = fit(width * scale)
+    const traceHeight = fit(height * scale)
+    if (!target || target.width !== traceWidth || target.height !== traceHeight) {
+      target?.texture.destroy()
+      target = createTarget(traceWidth, traceHeight)
+      samples = 0
+    }
+    return target
   }
 
-  return (orbit, filter, tick = 0, rules = DEFAULT_RULES) => {
-    latest = [orbit, filter, tick, rules]
+  const frame = (now: number): void => {
+    pending = false
+    if (!latest) return
+    const [orbit, filter, tick, rules, scale] = latest
+
+    const animating = now < animateUntil
+    const elapsed = Math.min((now - previousTime) / 1000, 0.1)
+    previousTime = now
+    if (shownTick === undefined || tick < shownTick || !animating) {
+      shownTick = tick
+    } else {
+      // Le soleil glisse vers le tick courant au lieu de sauter.
+      shownTick += (tick - shownTick) * (1 - Math.exp(-elapsed * 6))
+    }
+    if (animating) waterTime += elapsed
+
+    const rebuild = changed
+    if (changed || animating) samples = 0
+    changed = false
+    const hdr = resize(scale)
+
+    const { eye, right, up, forward } = basis(orbit)
+    const jitter = (base: number): number => (samples === 0 ? 0 : halton(samples, base) - 0.5)
+    const angle = 2 * Math.PI * halton(samples, 5)
+    const radius = SUN_RADIUS * Math.sqrt(halton(samples, 7))
+    scene.write({
+      eye,
+      right,
+      up,
+      forward,
+      dims: [x, y, z],
+      brickDims,
+      cut: filter.cut,
+      ...lightingAt(shownTick, rules),
+      fov: [(tanHalfFov * canvas.width) / canvas.height, tanHalfFov],
+      resolution: [hdr.width, hdr.height],
+      jitter: [jitter(2), jitter(3)],
+      sunJitter: [radius * Math.cos(angle), radius * Math.sin(angle)],
+      mask: filter.mask,
+      time: waterTime
+    })
+    smoothing.write(samples < 4 ? 1 : 0)
+
+    const encoder = root.createCommandEncoder()
+    if (rebuild) {
+      // La grille a pu changer : on refait le résumé en briques (groupes de 4³ briques).
+      const [bx, by, bz] = brickDims.map((n) => Math.ceil(n / 4))
+      brickPipeline.with(encoder).dispatchWorkgroups(bx, by, bz)
+    }
+    const weight = 1 / (samples + 1)
+    const pass = encoder.beginRenderPass({
+      colorAttachments: { view: hdr.texture, loadOp: samples === 0 ? 'clear' : 'load' }
+    })
+    pass.setBlendConstant([weight, weight, weight, weight])
+    tracePipeline.with(pass).draw(3)
+    pass.end()
+    postPipeline
+      .with(encoder)
+      .with(hdr.bindGroup)
+      .withColorAttachment({ view: context })
+      .draw(3)
+    encoder.submit()
+
+    samples++
+    // Rien ne bouge et l'image est convergée : on s'arrête, le GPU se repose.
+    if (animating || samples < MAX_SAMPLES) schedule()
+  }
+
+  const schedule = (): void => {
     if (pending) return
     pending = true
-    requestAnimationFrame(() => {
-      pending = false
-      draw(...latest)
-    })
+    requestAnimationFrame(frame)
+  }
+
+  return (orbit, filter, tick = 0, rules = DEFAULT_RULES, scale = 1) => {
+    if (latest && latest[2] !== tick) animateUntil = performance.now() + ANIMATION_MS
+    latest = [orbit, filter, tick, rules, scale]
+    changed = true
+    schedule()
   }
 }

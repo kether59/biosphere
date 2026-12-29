@@ -74,21 +74,5 @@ export function pan(orbit: Orbit, dx: number, dy: number): Orbit {
   }
 }
 
-/** Layout Camera WGSL : 4×vec4 + size_x/y/z + aspect + tanFov + 3 pad = 96 octets. */
-export function cameraData(
-  orbit: Orbit,
-  dims: { x: number; y: number; z: number },
-  aspect: number
-): Float32Array<ArrayBuffer> {
-  const { eye, forward, right, up } = basis(orbit)
-  const tanFov = Math.tan((42 * Math.PI) / 360)
-
-  return new Float32Array([
-    ...eye, 0,
-    ...right, 0,
-    ...up, 0,
-    ...forward, 0,
-    dims.x, dims.y, dims.z, aspect,
-    tanFov, 0, 0, 0
-  ])
-}
+/** Tangente du demi-angle vertical (champ de 42°). */
+export const tanHalfFov = Math.tan((42 * Math.PI) / 360)
