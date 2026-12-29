@@ -32,9 +32,9 @@ const WATER_LEVEL: f32 = 0.34;
 const RELIEF: f32 = 0.24;
 
 // Répartition des organismes de départ (le reste : carnivores).
-const PLANT_SHARE: f32 = 0.68;
+const PLANT_SHARE: f32 = 0.64;
 const HERBIVORE_SHARE: f32 = 0.18;
-const OMNIVORE_SHARE: f32 = 0.07;
+const OMNIVORE_SHARE: f32 = 0.10;
 // Part de la surface couverte par les bosquets où démarre la vie.
 const GROVE_COVER: f32 = 0.12;
 
