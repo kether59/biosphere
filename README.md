@@ -7,6 +7,7 @@ A 3D voxel ecosystem simulator inspired by cellular automata and artificial life
 ## Features
 
 - **3D voxel grid** rendered with WebGPU (ray marching / DDA), no Three.js or similar engine
+- **Lighting:** sun and moon following the day/night cycle, cast shadows, ambient occlusion, translucent water with waves and reflections. Render shaders are written in TypeScript with [TypeGPU](https://docs.swmansion.com/TypeGPU/)
 - **Cell types:** empty, plant, nutrient, herbivore, carnivore (passive for now), obstacle
 - **Natural terrain:** continuous relief, a lake with sloping banks and islands
 - **Rooted plants** that spread along the ground and push roots into the top of the soil
@@ -48,6 +49,7 @@ Other scripts:
 | Scroll | Zoom |
 | Cut X / Y / Z sliders | Slice the cube along each axis |
 | Type checkboxes | Show / hide plants, nutrients, herbivores, carnivores, obstacles |
+| Qualité | Render resolution: fast (0.5×), normal (1×), fine (1.5×) |
 | **Play / Pause** | Start or stop the simulation |
 | **Step** | Advance one tick |
 | Speed slider | Ticks per second |
@@ -121,8 +123,9 @@ Overpopulation → overgrazing → plants depleted → herbivores starve → nut
 
 | Layer | Choice |
 |-------|--------|
-| Language | TypeScript + WGSL |
-| Compute & render | WebGPU (compute shaders, ray marching) |
+| Language | TypeScript (compiled with `tsover`, a TypeScript fork that types vector operators in shaders) + WGSL |
+| Simulation | WebGPU compute shaders (WGSL) |
+| Render | WebGPU ray marching, shaders in TypeScript via TypeGPU |
 | UI | Plain HTML / CSS (no framework yet) |
 | Build | electron-vite, Vite |
 | Desktop shell | Electron + electron-builder |
@@ -139,10 +142,11 @@ src/
   renderer/src/
     gpu/         Device init
     sim/         Grid, cells, simulation orchestration, stats
-    render/      Camera, renderer
+    render/      Camera, day/night lighting, renderer
+      shaders/   Render shaders (TypeGPU): bricks, trace, shading, post
     ui/          Controls, panel, playback
     main.ts      Entry point
-  shaders/       WGSL (init, tick, render)
+  shaders/       WGSL (init, tick)
 docs/gdd/        Game design document (French)
 ```
 
