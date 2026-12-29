@@ -17,7 +17,7 @@ export const traceFragment = tgpu.fragmentFn({
   const dir = std.select(ray, d.vec3f(1e-5), std.lt(std.abs(ray), d.vec3f(1e-5)))
   const origin = d.vec3f(scene.eye)
 
-  const hit = march(origin, dir)
+  const hit = march(origin, dir, d.f32(0))
   let color = d.vec3f(0)
   if (hit.what === NOTHING) {
     color = background(origin, dir)

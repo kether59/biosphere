@@ -1,7 +1,10 @@
 import { d, std } from 'typegpu'
 import { traceLayout } from './layout'
-import { Hit, NOTHING, SOIL, cellAt, insideBounds, march } from './march'
+import { Hit, NOTHING, SOIL, cellAt, insideBounds, isShown, march } from './march'
+import { creatureSkin } from './creature'
 import { hash, valueNoise } from './noise'
+import { Part, plantSize } from './plant'
+import { NUTRIENT, PLANT, energyOf, kindOf, mediumOf, stageOf } from './species'
 
 /** Ce que l'eau absorbe par case traversée : le rouge disparaît d'abord. */
 const WATER_ABSORPTION = d.vec3f(0.2, 0.06, 0.042)
@@ -28,9 +31,9 @@ export const sky = (dir: d.v3f): d.v3f => {
 }
 
 /** Lumière directe qui atteint un point : 0 dans l'ombre, teintée sous l'eau. */
-const lightThrough = (p: d.v3f, dir: d.v3f): d.v3f => {
+const lightThrough = (p: d.v3f, dir: d.v3f, travelled: number): d.v3f => {
   'use gpu'
-  const blocker = march(p, dir)
+  const blocker = march(p, dir, travelled)
   if (blocker.what !== NOTHING) {
     return d.vec3f(0)
   }
@@ -63,7 +66,7 @@ export const background = (origin: d.v3f, dir: d.v3f): d.v3f => {
 
   let light = d.vec3f(1)
   if (distance < reach * 4) {
-    light = lightThrough(d.vec3f(p.x, 0.02, p.z), sampledLightDir())
+    light = lightThrough(d.vec3f(p.x, 0.02, p.z), sampledLightDir(), t)
   }
   const contact = std.mix(0.35, 1, std.smoothstep(0, reach * 0.16, distance))
   const lit = scene.lightColor * light * std.max(scene.lightDir.y, 0) + scene.ambientSky * contact
@@ -76,11 +79,11 @@ const isSolid = (p: d.v3i): number => {
     return d.f32(0)
   }
   const cell = cellAt(p)
-  const kind = cell & 7
-  if (kind === 0 || (traceLayout.$.scene.mask & (d.u32(1) << kind)) === 0) {
-    return std.select(d.f32(0), d.f32(1), ((cell >>> 8) & 3) === 0)
+  if (mediumOf(cell) === 0) {
+    return d.f32(1)
   }
-  return std.select(0.3, 0.8, kind === 1 || kind === 5)
+  // Les animaux bougent : leur ombre portée suffit à les ancrer au sol.
+  return std.select(d.f32(0), 0.55, kindOf(cell) === PLANT && isShown(PLANT))
 }
 
 const isWater = (p: d.v3i): number => {
@@ -162,55 +165,108 @@ const soilSurface = (hit: d.Infer<typeof Hit>, p: d.v3f): d.Infer<typeof Surface
     shore = std.min(wet * 0.4, 0.8)
   }
   albedo = std.mix(albedo, d.vec3f(0.38, 0.31, 0.2), shore * 0.8)
-  albedo *= 0.8 + 0.4 * grain
+  // De près, un grain fin casse l'aplat de chaque case.
+  let speckle = d.f32(0)
+  let shadeOfCell = d.f32(grain)
+  if (near > 0) {
+    speckle = ((valueNoise(p * 7) - 0.5) * 0.35 + (valueNoise(p * 23) - 0.5) * 0.3) * near
+    shadeOfCell = std.mix(grain, valueNoise(p * 1.3), near * 0.7)
+  }
+  albedo *= 0.8 + 0.4 * shadeOfCell + speckle
+
+  const buried = kindOf(hit.cell)
+  if (buried === PLANT && isShown(PLANT)) {
+    // Racines : des filaments clairs qui serpentent vers le bas.
+    const wobble = std.sin(p.y * 5 + grain * 6) * 0.13 + std.sin(p.y * 11) * 0.05
+    const across = std.dot(local, d.vec3f(std.abs(hit.normal.z), 0, std.abs(hit.normal.x)))
+    const main = std.abs(across + wobble)
+    const fine = std.abs(std.abs(across - wobble * 1.6) - 0.24)
+    const root = 1 - std.smoothstep(0.04, 0.075, std.min(main, fine * 1.7))
+    albedo = std.mix(albedo, d.vec3f(0.42, 0.31, 0.18), root * 0.85 * (1 - std.abs(hit.normal.y)))
+  } else if (buried === NUTRIENT && isShown(NUTRIENT)) {
+    const crumb = 1 - std.smoothstep(0.2, 0.26, std.length(d.vec2f(pu, pv)))
+    albedo = std.mix(albedo, d.vec3f(0.4, 0.23, 0.08), crumb * 0.7)
+  }
+  // Tapis vert au pied des plantes.
+  if (n.y > 0 && insideBounds(front)) {
+    const above = cellAt(front)
+    if (kindOf(above) === PLANT && isShown(PLANT)) {
+      albedo = std.mix(albedo, d.vec3f(0.05, 0.1, 0.028), 0.75 * plantSize(above) * std.smoothstep(0.75, 0.3, std.length(d.vec2f(pu, pv)) + speckle))
+    }
+  }
 
   return Surface({ albedo, normal, ao, gloss: 0 })
 }
 
-const organismSurface = (hit: d.Infer<typeof Hit>, p: d.v3f): d.Infer<typeof Surface> => {
+/** Matière d'une plante ou d'un débris. */
+const rootedSurface = (hit: d.Infer<typeof Hit>, p: d.v3f): d.Infer<typeof Surface> => {
   'use gpu'
-  const kind = hit.cell & 7
-  const energy = d.f32((hit.cell >>> 3) & 31) / 31
+  const energy = energyOf(hit.cell)
   const grain = hash(hit.voxel + d.vec3i(3, 5, 7))
-  let albedo = d.vec3f(0.3, 0.29, 0.28)
   let normal = d.vec3f(hit.normal)
-  let ao = d.f32(1)
-  let gloss = d.f32(0)
 
-  switch (kind) {
-    case 1: {
-      // Feuillage : relief bosselé, plus clair au sommet et quand la biomasse est haute.
-      const bump = valueNoise(p * 4.3) - 0.5
-      normal = std.normalize(normal + d.vec3f(bump, bump * 0.6, -bump) * 0.9)
-      albedo = std.mix(d.vec3f(0.025, 0.085, 0.022), d.vec3f(0.085, 0.24, 0.045), 0.25 + 0.75 * energy)
-      albedo *= 0.75 + 0.5 * grain + bump * 0.5
-      const above = isSolid(hit.voxel + d.vec3i(0, 1, 0))
-      ao = 0.6 + 0.4 * (hit.normal.y * 0.5 + 0.5) - 0.2 * above
-      break
+  if (kindOf(hit.cell) === NUTRIENT) {
+    const speck = valueNoise(p * 14) - 0.5
+    normal = std.normalize(normal + d.vec3f(speck, -speck, speck) * 0.5)
+    // De la matière fraîche, ocre, à l'humus sombre.
+    const crumb = std.mix(d.vec3f(0.09, 0.055, 0.03), d.vec3f(0.17, 0.09, 0.03), energy)
+    return Surface({ albedo: crumb * (0.8 + 0.4 * grain + speck * 0.5), normal, ao: 0.8, gloss: 0 })
+  }
+
+  // Vert plus ou moins jaune selon la plante, plus dense quand la biomasse est haute.
+  let green = std.mix(d.vec3f(0.045, 0.1, 0.022), d.vec3f(0.075, 0.23, 0.035), 0.2 + 0.8 * energy)
+  green = std.mix(green, green * d.vec3f(1.9, 1.15, 0.7), grain * 0.55)
+  const underwater = mediumOf(hit.cell) === 1
+  if (underwater) {
+    green = std.mix(green, d.vec3f(0.11, 0.12, 0.025), 0.45)
+  }
+  if (stageOf(hit.cell) === 2) {
+    green = std.mix(green, d.vec3f(0.26, 0.15, 0.04), 0.6)
+  }
+  const above = isSolid(hit.voxel + d.vec3i(0, 1, 0))
+  const height = p.y - d.f32(hit.voxel.y)
+  const ao = 0.55 + 0.45 * height - 0.25 * above
+
+  switch (hit.part) {
+    case Part.Stem: {
+      const bark = valueNoise(p * d.vec3f(24, 6, 24))
+      const wood = std.mix(d.vec3f(0.09, 0.055, 0.03), green, std.select(0.35, 0.8, underwater))
+      return Surface({ albedo: wood * (0.7 + 0.6 * bark), normal, ao, gloss: 0 })
     }
-    case 2: {
-      albedo = std.mix(d.vec3f(0.55, 0.33, 0.1), d.vec3f(0.75, 0.52, 0.2), energy)
-      break
+    case Part.Leaf: {
+      // Nervure centrale claire, pointe plus vive.
+      const vein = 1 - std.smoothstep(0.03, 0.12, std.abs(hit.uv.y))
+      const ribs = std.abs(std.sin((hit.uv.x * 7 - std.abs(hit.uv.y) * 1.6) * Math.PI))
+      const blade = green * (0.75 + 0.5 * hit.uv.x + 0.12 * ribs) + green * (vein * 0.5)
+      return Surface({ albedo: blade, normal, ao, gloss: 0 })
     }
-    case 3: {
-      albedo = std.mix(d.vec3f(0.06, 0.2, 0.6), d.vec3f(0.14, 0.5, 1), 0.3 + 0.7 * energy)
-      gloss = 0.25
-      break
-    }
-    case 4: {
-      albedo = std.mix(d.vec3f(0.5, 0.03, 0.03), d.vec3f(0.95, 0.12, 0.07), 0.3 + 0.7 * energy)
-      gloss = 0.25
-      break
+    case Part.Petal: {
+      let petal = d.vec3f(0.8, 0.78, 0.72)
+      if (hit.uv.y > 0.66) {
+        petal = d.vec3f(0.62, 0.32, 0.7)
+      } else if (hit.uv.y > 0.33) {
+        petal = d.vec3f(0.85, 0.62, 0.08)
+      }
+      const heart = 1 - std.smoothstep(0.22, 0.3, hit.uv.x)
+      return Surface({
+        albedo: std.mix(petal * (0.7 + 0.4 * hit.uv.x), d.vec3f(0.55, 0.25, 0.02), heart),
+        normal,
+        ao: 1,
+        gloss: 0
+      })
     }
     default: {
-      const bump = valueNoise(p * 2.6) - 0.5
-      normal = std.normalize(normal + d.vec3f(bump, -bump, bump) * 0.6)
-      albedo *= 0.75 + 0.4 * grain + bump * 0.3
-      ao = 0.7 + 0.3 * (hit.normal.y * 0.5 + 0.5)
-      break
+      // Feuillage vu de loin : relief bosselé.
+      const bump = valueNoise(p * 4.3) - 0.5
+      normal = std.normalize(normal + d.vec3f(bump, bump * 0.6, -bump) * 0.9)
+      return Surface({
+        albedo: green * (0.95 + bump * 0.9),
+        normal,
+        ao: 0.6 + 0.4 * (normal.y * 0.5 + 0.5) - 0.2 * above,
+        gloss: 0
+      })
     }
   }
-  return Surface({ albedo, normal, ao, gloss })
 }
 
 /** Couleur d'un point touché. Sans ombre portée pour les reflets, où elle coûterait trop. */
@@ -226,8 +282,16 @@ export const shade = (
   let surface = Surface()
   if (hit.what === SOIL) {
     surface = soilSurface(hit, p)
+  } else if (hit.part >= Part.Creature) {
+    const skin = creatureSkin(hit.cell, hit.voxel, p, hit.part === Part.Creature)
+    surface = Surface({ albedo: skin.albedo, normal: skin.normal, ao: skin.ao, gloss: skin.gloss })
   } else {
-    surface = organismSurface(hit, p)
+    surface = rootedSurface(hit, p)
+  }
+  // Décolle le départ du rayon d'ombre de la surface : la face du sol, ou la peau de l'organisme.
+  let lift = hit.face * 0.012
+  if (hit.what !== SOIL) {
+    lift = surface.normal * 0.03
   }
 
   const lightDir = sampledLightDir()
@@ -236,13 +300,13 @@ export const shade = (
   if (facing > 0) {
     direct = d.vec3f(std.min(facing, 1))
     if (withShadow) {
-      direct *= lightThrough(p + hit.face * 0.012, lightDir)
+      direct *= lightThrough(p + lift, lightDir, hit.t)
     }
   }
   // Les feuilles laissent passer un peu de lumière.
-  const kind = hit.cell & 7
-  if (hit.what !== SOIL && kind === 1) {
-    direct = std.max(direct, d.vec3f(0.12))
+  if (hit.what !== SOIL && kindOf(hit.cell) === PLANT) {
+    const through = std.select(0.12, 0.3, hit.part === Part.Leaf && facing <= 0)
+    direct = std.max(direct, d.vec3f(through))
   }
 
   // Caustiques : la lumière ondule au fond de l'eau.
@@ -318,7 +382,7 @@ export const throughWater = (
     let mirrored = sky(bounce)
     if (fresnel > 0.04) {
       const start = p + d.vec3f(0, 0.02, 0)
-      const seen = march(start, bounce)
+      const seen = march(start, bounce, hit.waterT)
       if (seen.what !== NOTHING) {
         mirrored = shade(seen, start, bounce, false)
       }

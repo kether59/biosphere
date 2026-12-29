@@ -46,7 +46,7 @@ export function zoom(
   dims: { x: number; y: number; z: number }
 ): Orbit {
   const ref = Math.max(dims.x, dims.y, dims.z)
-  return { ...orbit, distance: clamp(orbit.distance * factor, ref * 0.15, ref * 6) }
+  return { ...orbit, distance: clamp(orbit.distance * factor, ref * 0.03, ref * 6) }
 }
 
 export function basis({ yaw, pitch, distance, target }: Orbit) {
