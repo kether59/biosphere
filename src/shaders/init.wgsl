@@ -53,7 +53,11 @@ fn cell(kind: u32, energy: u32, medium: u32) -> u32 {
 fn settler(kind: u32, energy: u32, medium: u32, column: vec2i, adult_age: f32) -> u32 {
   let age = u32(adult_age * 3.0 * random01(column, 24u));
   let stage = select(0u, 1u, f32(age) >= adult_age);
-  return cell(kind, energy, medium) | (stage << 10u) | (age << 12u);
+  let value = cell(kind, energy, medium) | (stage << 10u) | (age << 12u);
+  if (kind == PLANT) { return value; }
+  // Regard dans une direction horizontale au hasard : 2 à 5 dans REACH, cap 0 à 3 (voir cell.ts).
+  let heading = u32(random01(column, 25u) * 4.0);
+  return value | ((heading + 2u) << 23u) | (heading << 30u);
 }
 
 /// Tirage uniforme dans [0, 1) pour une case donnée.

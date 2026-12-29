@@ -309,12 +309,22 @@ fn plant_grows(p: vec3i, medium: u32) -> bool {
   // adultes essaiment, et un nutriment à côté fertilise le sol.
   var parents = 0u;
   var stems = 0u;
+  var fertile = false;
   for (var i = 1; i <= 4; i++) {
     let side = p + NEIGHBORS[i];
-    if (is_stem(side)) { stems += 1u; }
-    if (is_seeder(side) || is_seeder(side + UP) || is_seeder(side + DOWN)) { parents += 1u; }
-    if (in_bounds(side) && cell_kind(load(side)) == NUTRIENT) { chance = max(effective_growth(), 1u) * max(params.fertility, 1u); }
+    var seeds = false;
+    for (var dy = -1; dy <= 1; dy++) {
+      let q = side + UP * dy;
+      if (!in_bounds(q)) { continue; }
+      let v = load(q);
+      let stem = cell_kind(v) == PLANT && cell_medium(v) != MEDIUM_EARTH;
+      if (stem && cell_stage(v) != YOUNG) { seeds = true; }
+      if (dy == 0 && stem) { stems += 1u; }
+      if (dy == 0 && cell_kind(v) == NUTRIENT) { fertile = true; }
+    }
+    if (seeds) { parents += 1u; }
   }
+  if (fertile) { chance = chance * max(params.fertility, 1u); }
   if (stems > MAX_SIDE_STEMS) { return false; }
   return hash(random) % 1000u < chance * parents;
 }
@@ -322,10 +332,6 @@ fn plant_grows(p: vec3i, medium: u32) -> bool {
 /// Plante hors du sol (les racines ne colonisent pas les cases voisines).
 fn is_stem(p: vec3i) -> bool {
   return is_plant(p) && cell_medium(load(p)) != MEDIUM_EARTH;
-}
-
-fn is_seeder(p: vec3i) -> bool {
-  return is_stem(p) && cell_stage(load(p)) != YOUNG;
 }
 
 // --- Animaux : perception ------------------------------------------------------
@@ -647,14 +653,14 @@ fn next_animal(p: vec3i, value: u32, kind: u32, medium: u32) -> u32 {
     if (rng(p, 16u) % 2u == 0u) { return make_cell(NUTRIENT, MAX_ENERGY, medium); }
     return make_cell(EMPTY, 0u, medium);
   }
-  if (act == ACT_FALL && all(claimant(p + DOWN) == p)) { return make_cell(EMPTY, 0u, medium); }
   if (act == ACT_EAT) {
     let food = target_of(p);
     var gain = meal(kind, load(food));
     if (cell_kind(load(food)) != PLANT && any(winner_of(food) != p)) { gain = 0u; }
     return make_animal(value, energy + gain, age, dir_of(p), DID_EAT);
   }
-  if (act >= ACT_REPRO && all(claimant(target_of(p)) == p)) {
+  // Chute, naissance ou pas : cela n'a lieu que si la case visée nous revient.
+  if ((act == ACT_FALL || act >= ACT_REPRO) && all(claimant(target_of(p)) == p)) {
     if (act == ACT_REPRO) {
       return make_animal(value, energy - energy / 2u, age, facing, DID_REST);
     }
