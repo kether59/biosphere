@@ -43,9 +43,9 @@ Passer d’un **vivarium observé** à un **jeu jardinier** (interventions + qu�
 **Statut : Fait**
 
 - [x] Composant panneau générique (`ui/collapsible.ts`, état dans `localStorage`)
-- [x] Panneau **Populations** (plantes, nutriments, herbivores, carnivores, obstacles, vides)
+- [x] Panneau **Populations** (plantes, nutriments, herbivores, omnivores, carnivores, vides) avec les stades de vie
 - [x] Raccourci **H** pour masquer / afficher tout le HUD
-- [x] Compteurs : lecture périodique (~1,5 s) + sous-échantillon si grille large (S4 = reduce GPU)
+- [x] Compteurs : lecture périodique (~1,5 s), comptés sur le GPU (S4)
 
 **Fichiers :** `collapsible.ts`, `populations.ts`, `stats.ts`, panneaux UI, `main.ts`, `index.html`
 
@@ -84,11 +84,11 @@ Passer d’un **vivarium observé** à un **jeu jardinier** (interventions + qu�
 
 ### S4 — Populations GPU
 
-**Statut : Prévu**
+**Statut : Fait**
 
-- [ ] Pass reduce compute → 6 compteurs `u32`
-- [ ] Lecture asynchrone ~2× / seconde vers le panneau Populations
-- [ ] Supprimer le readback grille complète hors debug
+- [x] Passe de comptage (`count.wgsl`, `sim/census.ts`) → un compteur par type et par stade de vie
+- [x] Lecture asynchrone toutes les ~1,5 s vers le panneau Populations
+- [x] Supprimer le readback grille complète hors debug
 
 **Dépend de :** S1  
 **Débloque :** HUD fluide sur grilles larges
@@ -115,9 +115,7 @@ Passer d’un **vivarium observé** à un **jeu jardinier** (interventions + qu�
 | Problème | Impact | Piste |
 |----------|--------|--------|
 | Densité `organisms` plafonnée (`local ≤ 0.6`) | Curseur peu visible | Formule linéaire + plafond ~0.95 |
-| Carnivores incomplets (README) | Quêtes équilibre fragiles | Finir règles M4 |
 | `tick.wgsl.bak` dans le repo | Bruit | Supprimer |
-| Stats CPU full-grid | Perf | S4 |
 
 ---
 
