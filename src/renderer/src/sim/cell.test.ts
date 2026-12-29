@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
   CellType,
+  MAX_AGE,
   MAX_ENERGY,
   Medium,
+  Stage,
+  cellAge,
+  cellFacing,
+  cellLastAction,
+  cellStage,
   cellEnergy,
   cellMedium,
   cellType,
@@ -35,5 +41,24 @@ describe('encodage des cellules', () => {
     expect(cellType(cell)).toBe(CellType.Herbivore)
     expect(cellEnergy(cell)).toBe(12)
     expect(cellMedium(cell)).toBe(Medium.Water)
+  })
+
+  it('stocke le stade de vie et l’âge sans altérer le reste', () => {
+    const cell = encodeCell(CellType.Omnivore, 31, Medium.Air, Stage.Old, 5000)
+    expect(cellStage(cell)).toBe(Stage.Old)
+    expect(cellAge(cell)).toBe(MAX_AGE)
+    expect(cellType(cell)).toBe(CellType.Omnivore)
+    expect(cellEnergy(cell)).toBe(31)
+    expect(cellMedium(cell)).toBe(Medium.Air)
+    expect(cellFacing(cell)).toBe(0)
+    expect(cellLastAction(cell)).toBe(0)
+  })
+
+  it('relit orientation et dernière action quand les bits hauts sont utilisés', () => {
+    const cell = (encodeCell(CellType.Carnivore, 9) | (13 << 23) | (4 << 27) | (3 << 30)) >>> 0
+    expect(cellFacing(cell)).toBe(13)
+    expect(cellLastAction(cell)).toBe(4)
+    expect(cellEnergy(cell)).toBe(9)
+    expect(cellAge(cell)).toBe(0)
   })
 })

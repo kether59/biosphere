@@ -5,7 +5,7 @@ export interface Filter {
   mask: number
 }
 
-const TYPES = ['Plantes', 'Nutriments', 'Végétariens', 'Carnivores', 'Obstacles']
+const TYPES = ['Plantes', 'Nutriments', 'Végétariens', 'Carnivores', 'Omnivores']
 
 export function createPanel(
   dims: { x: number; y: number; z: number },

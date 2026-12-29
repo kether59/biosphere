@@ -49,15 +49,15 @@ const organismRadius = (kind: number): number => {
       return 0.4
     case 4:
       return 0.43
-    default: // roche
-      return 0.66
+    default: // omnivore
+      return 0.42
   }
 }
 
 export const organismCenter = (voxel: d.v3i, kind: number): d.v3f => {
   'use gpu'
   const center = d.vec3f(voxel) + 0.5
-  if (kind === 1 || kind === 5) {
+  if (kind === 1) {
     return center
   }
   const offset = d.vec3f(hash(voxel), 0.3, hash(voxel + d.vec3i(17, 0, 0))) - 0.5

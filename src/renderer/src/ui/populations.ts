@@ -12,7 +12,7 @@ const LABELS: { key: keyof Counts; label: string; color: string }[] = [
   { key: 'Nutrient', label: 'Nutriments', color: '#c4a06a' },
   { key: 'Herbivore', label: 'Herbivores', color: '#6aa8ff' },
   { key: 'Carnivore', label: 'Carnivores', color: '#ff6b6b' },
-  { key: 'Obstacle', label: 'Obstacles', color: '#9a9a9a' },
+  { key: 'Omnivore', label: 'Omnivores', color: '#ffb347' },
   { key: 'Empty', label: 'Vides', color: '#666' }
 ]
 

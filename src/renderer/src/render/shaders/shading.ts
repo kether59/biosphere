@@ -80,7 +80,7 @@ const isSolid = (p: d.v3i): number => {
   if (kind === 0 || (traceLayout.$.scene.mask & (d.u32(1) << kind)) === 0) {
     return std.select(d.f32(0), d.f32(1), ((cell >>> 8) & 3) === 0)
   }
-  return std.select(0.3, 0.8, kind === 1 || kind === 5)
+  return std.select(0.3, 0.8, kind === 1)
 }
 
 const isWater = (p: d.v3i): number => {
@@ -172,7 +172,7 @@ const organismSurface = (hit: d.Infer<typeof Hit>, p: d.v3f): d.Infer<typeof Sur
   const kind = hit.cell & 7
   const energy = d.f32((hit.cell >>> 3) & 31) / 31
   const grain = hash(hit.voxel + d.vec3i(3, 5, 7))
-  let albedo = d.vec3f(0.3, 0.29, 0.28)
+  let albedo = d.vec3f(0)
   let normal = d.vec3f(hit.normal)
   let ao = d.f32(1)
   let gloss = d.f32(0)
@@ -203,10 +203,8 @@ const organismSurface = (hit: d.Infer<typeof Hit>, p: d.v3f): d.Infer<typeof Sur
       break
     }
     default: {
-      const bump = valueNoise(p * 2.6) - 0.5
-      normal = std.normalize(normal + d.vec3f(bump, -bump, bump) * 0.6)
-      albedo *= 0.75 + 0.4 * grain + bump * 0.3
-      ao = 0.7 + 0.3 * (hit.normal.y * 0.5 + 0.5)
+      albedo = std.mix(d.vec3f(0.42, 0.2, 0.03), d.vec3f(0.9, 0.5, 0.08), 0.3 + 0.7 * energy)
+      gloss = 0.25
       break
     }
   }
