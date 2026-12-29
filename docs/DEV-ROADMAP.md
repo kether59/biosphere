@@ -1,7 +1,7 @@
 # Biosphère 3D — feuille de route développement
 
 Document de suivi des étapes après le prototype simulateur.  
-Dernière mise à jour : 2026-12-29 · commit de référence : `origin/master` + S0 menu.
+Dernière mise à jour : 2026-12-29 · S0 + S1 (panneaux / populations).
 
 Légende des statuts :
 
@@ -40,12 +40,14 @@ Passer d’un **vivarium observé** à un **jeu jardinier** (interventions + qu�
 
 ### S1 — Panneaux pliables + populations
 
-**Statut : Prévu**
+**Statut : Fait**
 
-- [ ] Composant panneau générique (ouvrir / fermer, mémoriser l’état)
-- [ ] Panneau **Populations** (plantes, nutriments, herbivores, carnivores, obstacles)
-- [ ] Raccourci masquer tout le HUD (`H` ou `Tab`)
-- [ ] Compteurs : d’abord lecture périodique / sous-échantillon ; ensuite reduce GPU
+- [x] Composant panneau générique (`ui/collapsible.ts`, état dans `localStorage`)
+- [x] Panneau **Populations** (plantes, nutriments, herbivores, carnivores, obstacles, vides)
+- [x] Raccourci **H** pour masquer / afficher tout le HUD
+- [x] Compteurs : lecture périodique (~1,5 s) + sous-échantillon si grille large (S4 = reduce GPU)
+
+**Fichiers :** `collapsible.ts`, `populations.ts`, `stats.ts`, panneaux UI, `main.ts`, `index.html`
 
 **Dépend de :** S0  
 **Débloque :** lecture claire de l’état du monde en jeu

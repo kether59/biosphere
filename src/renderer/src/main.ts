@@ -8,6 +8,7 @@ import { createPanel } from './ui/panel'
 import { createWorldPanel } from './ui/worldPanel'
 import { createQuality } from './ui/quality'
 import { createRulesPanel } from './ui/rulesPanel'
+import { createPopulationsPanel } from './ui/populations'
 import { createSimulation } from './sim/simulation'
 import { createPlayback } from './ui/playback'
 import { showStartMenu } from './ui/menu'
@@ -53,6 +54,7 @@ async function start(): Promise<void> {
   let rules: Rules = { ...DEFAULT_RULES }
   let tick = 0
   let mode: GameMode | null = null
+  let pops: ReturnType<typeof createPopulationsPanel> | null = null
 
   // Déclarations hoisted logiquement : filter/quality avant redraw
   let filter: ReturnType<typeof createPanel>
@@ -65,6 +67,13 @@ async function start(): Promise<void> {
     redraw()
   })
   window.addEventListener('resize', () => redraw())
+
+  window.addEventListener('keydown', (e) => {
+    if (e.code !== 'KeyH') return
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
+    if (document.body.classList.contains('menu-open')) return
+    document.body.classList.toggle('hud-hidden')
+  })
 
   filter = createPanel(grid.dims, () => redraw())
   quality = createQuality(() => redraw())
@@ -92,6 +101,8 @@ async function start(): Promise<void> {
     const info = MODES[selected]
     document.body.classList.remove('menu-open')
 
+    pops = createPopulationsPanel(device, grid)
+
     createRulesPanel((next) => {
       rules = next
       sim.setRules(next)
@@ -110,6 +121,7 @@ async function start(): Promise<void> {
         grid.generate(organisms)
         sim.reset()
         tick = 0
+        pops?.refresh()
         showStatus()
         redraw()
       }
@@ -123,6 +135,7 @@ async function start(): Promise<void> {
 
     showStatus()
     console.info('[mode]', info.id, info)
+    console.info('[hud] Touche H pour masquer/afficher les panneaux')
   }
 
   showStartMenu(enterMode)

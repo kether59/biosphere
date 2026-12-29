@@ -1,3 +1,5 @@
+import { createCollapsible } from './collapsible'
+
 export interface Filter {
   cut: [number, number, number]
   mask: number
@@ -11,19 +13,19 @@ export function createPanel(
 ): Filter {
   const filter: Filter = { cut: [dims.x, dims.y, dims.z], mask: 0b111110 }
   const panel = document.querySelector<HTMLDivElement>('#panel')!
+  const body = createCollapsible(panel, 'Vue', { id: 'view', defaultOpen: false })
 
   const addInput = (label: string, input: HTMLInputElement): void => {
     const row = document.createElement('label')
     row.append(input, ` ${label}`)
-    panel.append(row)
+    body.append(row)
   }
 
-  const axes: Array<{ label: string; max: number }> = [
+  ;[
     { label: 'Coupe X', max: dims.x },
     { label: 'Coupe Y', max: dims.y },
     { label: 'Coupe Z', max: dims.z }
-  ]
-  axes.forEach(({ label, max }, axis) => {
+  ].forEach(({ label, max }, axis) => {
     const input = document.createElement('input')
     input.type = 'range'
     input.min = '1'

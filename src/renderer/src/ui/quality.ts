@@ -4,9 +4,12 @@ const LEVELS = [
   { label: 'Fine', scale: 1.5 }
 ]
 
-/** Finesse du rendu. L'objet retourné garde l'échelle choisie. */
 export function createQuality(onChange: () => void): { scale: number } {
   const quality = { scale: 1 }
+  const body =
+    document.querySelector<HTMLDivElement>('#panel .collapse-body') ??
+    document.querySelector<HTMLDivElement>('#panel')!
+
   const select = document.createElement('select')
   LEVELS.forEach(({ label, scale }) => select.add(new Option(label, String(scale))))
   select.value = String(quality.scale)
@@ -16,6 +19,6 @@ export function createQuality(onChange: () => void): { scale: number } {
   })
   const row = document.createElement('label')
   row.append(select, ' Qualité')
-  document.querySelector<HTMLDivElement>('#panel')!.append(row)
+  body.append(row)
   return quality
 }

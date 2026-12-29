@@ -1,4 +1,5 @@
 import { DEFAULT_RULES, type Rules } from '../sim/rules'
+import { createCollapsible } from './collapsible'
 
 type Field = {
   key: keyof Rules
@@ -56,17 +57,13 @@ const FIELDS: { title: string; fields: Field[] }[] = [
 export function createRulesPanel(onChange: (rules: Rules) => void): Rules {
   const rules: Rules = { ...DEFAULT_RULES }
   const root = document.querySelector<HTMLDivElement>('#rules')!
-
-  const title = document.createElement('div')
-  title.className = 'panel-title'
-  title.textContent = 'Règles'
-  root.append(title)
+  const body = createCollapsible(root, 'Règles', { id: 'rules', defaultOpen: true })
 
   for (const section of FIELDS) {
     const heading = document.createElement('div')
     heading.className = 'panel-section'
     heading.textContent = section.title
-    root.append(heading)
+    body.append(heading)
 
     for (const field of section.fields) {
       const row = document.createElement('label')
@@ -88,7 +85,7 @@ export function createRulesPanel(onChange: (rules: Rules) => void): Rules {
       })
 
       row.append(input, ` ${field.label} `, value)
-      root.append(row)
+      body.append(row)
     }
   }
 
@@ -96,7 +93,7 @@ export function createRulesPanel(onChange: (rules: Rules) => void): Rules {
   reset.textContent = 'Réinitialiser'
   reset.addEventListener('click', () => {
     Object.assign(rules, DEFAULT_RULES)
-    root.querySelectorAll<HTMLInputElement>('input[type=range]').forEach((input, i) => {
+    body.querySelectorAll<HTMLInputElement>('input[type=range]').forEach((input, i) => {
       const all = FIELDS.flatMap((s) => s.fields)
       const f = all[i]
       if (!f) return
@@ -106,7 +103,7 @@ export function createRulesPanel(onChange: (rules: Rules) => void): Rules {
     })
     onChange(rules)
   })
-  root.append(reset)
+  body.append(reset)
 
   return rules
 }

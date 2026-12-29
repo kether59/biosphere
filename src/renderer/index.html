@@ -88,7 +88,8 @@
         cursor: pointer;
       }
       body.menu-open #panel,
-      body.menu-open #rules {
+      body.menu-open #rules,
+      body.menu-open #pops {
         display: none;
       }
       #start-menu {
@@ -154,6 +155,39 @@
         font-size: 0.8rem;
         line-height: 1.35;
       }
+
+      #pops {
+        position: fixed;
+        bottom: 12px;
+        left: 12px;
+        width: 220px;
+        padding: 8px 12px;
+        background: #000c;
+        border-radius: 8px;
+        max-height: 45vh;
+        overflow-y: auto;
+        backdrop-filter: blur(4px);
+        z-index: 5;
+      }
+      body.hud-hidden #panel,
+      body.hud-hidden #rules,
+      body.hud-hidden #pops {
+        display: none !important;
+      }
+      .collapse { margin-bottom: 6px; }
+      .collapse-head {
+        display: flex; align-items: center; gap: 6px; width: 100%;
+        margin: 0; padding: 4px 0; border: none; background: transparent;
+        color: inherit; cursor: pointer; font: inherit; font-weight: 600; text-align: left;
+      }
+      .collapse-head:hover { color: #9cf; }
+      .collapse-chevron { font-size: 10px; width: 12px; opacity: 0.8; }
+      .collapse-body { padding: 2px 0 4px 4px; }
+      .pop-table { display: flex; flex-direction: column; gap: 2px; }
+      .pop-row { display: flex; justify-content: space-between; gap: 12px; }
+      .pop-value { font-variant-numeric: tabular-nums; color: #cde; }
+      .pop-living { margin-top: 6px; font-weight: 600; color: #8f8; }
+      .pop-note { margin-top: 4px; font-size: 11px; opacity: 0.55; }
     </style>
   </head>
   <body class="menu-open">
@@ -162,6 +196,7 @@
     <div id="error"></div>
     <div id="panel"></div>
     <div id="rules"></div>
+    <div id="pops"></div>
     <script type="module" src="./src/main.ts"></script>
   </body>
 </html>

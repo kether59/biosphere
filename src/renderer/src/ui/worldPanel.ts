@@ -1,18 +1,15 @@
 import { DEFAULT_ORGANISMS } from '../sim/grid'
+import { createCollapsible } from './collapsible'
 
-/**
- * Réglage du monde de départ. Tant que la simulation n'a pas commencé, le curseur
- * s'applique tout de suite ; ensuite il faut relancer, pour ne pas perdre une partie en cours.
- */
 export function createWorldPanel(
   hasStarted: () => boolean,
   onGenerate: (organisms: number) => void
 ): void {
   const panel = document.querySelector<HTMLDivElement>('#panel')!
-
-  const heading = document.createElement('div')
-  heading.className = 'panel-section'
-  heading.textContent = 'Monde de départ'
+  const body = createCollapsible(panel, 'Monde de départ', {
+    id: 'world',
+    defaultOpen: true
+  })
 
   const row = document.createElement('label')
   const input = document.createElement('input')
@@ -35,5 +32,5 @@ export function createWorldPanel(
   restart.textContent = 'Relancer le monde'
   restart.addEventListener('click', () => onGenerate(input.valueAsNumber))
 
-  panel.append(heading, row, restart)
+  body.append(row, restart)
 }
