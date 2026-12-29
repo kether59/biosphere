@@ -1,9 +1,16 @@
-import { CellType, cellType } from './cell'
+import { CellType, Stage, cellType } from './cell'
 
-export type Counts = Record<keyof typeof CellType, number>
+export type CellName = keyof typeof CellType
+export type Counts = Record<CellName, number>
 
-const emptyCounts = (): Counts =>
-  Object.fromEntries(Object.keys(CellType).map((name) => [name, 0])) as Counts
+/** Taille du tableau rempli par count.wgsl : 8 types × 4 stades. */
+export const HISTOGRAM_LENGTH = 32
+
+export interface Census {
+  counts: Counts
+  /** Nombre de cases d'un type à un stade de vie donné. */
+  atStage: (name: CellName, stage: Stage) => number
+}
 
 export function countTypes(cells: Uint32Array): Counts {
   const totals: number[] = Object.values(CellType).map(() => 0)
@@ -13,30 +20,16 @@ export function countTypes(cells: Uint32Array): Counts {
   ) as Counts
 }
 
-export function sampleCountTypes(cells: Uint32Array, stride: number): Counts {
-  if (stride <= 1) return countTypes(cells)
-  const totals: number[] = Object.values(CellType).map(() => 0)
-  let seen = 0
-  for (let i = 0; i < cells.length; i += stride) {
-    totals[cellType(cells[i]!)]++
-    seen++
-  }
-  if (seen === 0) return emptyCounts()
-
-  const scale = cells.length / seen
-  const result = emptyCounts()
-  for (const [name, type] of Object.entries(CellType)) {
-    result[name as keyof Counts] = Math.round(totals[type]! * scale)
-  }
-  const sumOthers = Object.entries(result)
-    .filter(([k]) => k !== 'Empty')
-    .reduce((s, [, n]) => s + n, 0)
-  result.Empty = Math.max(0, cells.length - sumOthers)
-  return result
-}
-
-export function recommendedStride(volume: number): number {
-  const target = 250_000
-  if (volume <= target) return 1
-  return Math.ceil(volume / target)
+/** Met en forme le tableau de count.wgsl. Les cases vides se déduisent du volume. */
+export function censusFrom(histogram: Uint32Array, volume: number): Census {
+  const at = (type: number, stage: number): number => histogram[type | (stage << 3)] ?? 0
+  const counts = Object.fromEntries(
+    Object.entries(CellType).map(([name, type]) => [
+      name,
+      at(type, 0) + at(type, 1) + at(type, 2) + at(type, 3)
+    ])
+  ) as Counts
+  counts.Empty = 0
+  counts.Empty = volume - Object.values(counts).reduce((sum, n) => sum + n, 0)
+  return { counts, atStage: (name, stage) => at(CellType[name], stage) }
 }
