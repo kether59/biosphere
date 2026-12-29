@@ -5,7 +5,8 @@ Simulateur d'écosystème 3D (voxels) en application autonome : Electron, electr
 ## Arborescence
 - `src/main`, `src/preload` : Electron (isolation du contexte, sandbox)
 - `src/renderer/src` : `gpu/`, `sim/`, `render/`, `ui/`, `main.ts`
-- `src/shaders` : fichiers `.wgsl`, importés avec `?raw`
+- `src/shaders` : fichiers `.wgsl` de la simulation, importés avec `?raw`
+- `src/renderer/src/render/shaders` : shaders du rendu, en TypeScript avec TypeGPU (fonctions `'use gpu'`). Doc livrée dans `node_modules/typegpu/skills/typegpu/SKILL.md`
 
 ## Données
 - Grille N³ dans un storage buffer, un `u32` par cellule, index `x + y*N + z*N*N`.

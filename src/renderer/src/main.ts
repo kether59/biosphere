@@ -5,6 +5,7 @@ import { initGpu, maxStorageCells } from './gpu/device'
 import { initialOrbit } from './render/camera'
 import { attachControls } from './ui/controls'
 import { createPanel } from './ui/panel'
+import { createQuality } from './ui/quality'
 import { createRulesPanel } from './ui/rulesPanel'
 import { createSimulation } from './sim/simulation'
 import { createPlayback } from './ui/playback'
@@ -54,7 +55,8 @@ async function start(): Promise<void> {
   let tick = 0
 
   const filter = createPanel(grid.dims, () => redraw())
-  const redraw = (): void => requestDraw(orbit, filter, tick, rules)
+  const quality = createQuality(() => redraw())
+  const redraw = (): void => requestDraw(orbit, filter, tick, rules, quality.scale)
 
   attachControls(canvas, grid.dims, orbit, (next) => {
     orbit = next

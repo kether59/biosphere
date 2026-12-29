@@ -41,7 +41,7 @@ export const DEFAULT_RULES: Rules = {
  * Layout du uniform buffer (u32), doit matcher `struct Params` dans tick.wgsl.
  * size_x, size_y, size_z, seed, tick, _pad0 = 6 u32 (24 octets).
  */
-export function packRules(rules: Rules): Uint32Array {
+export function packRules(rules: Rules): Uint32Array<ArrayBuffer> {
   return new Uint32Array([
     rules.growthChance,
     rules.plantInitialEnergy,
