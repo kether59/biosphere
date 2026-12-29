@@ -59,10 +59,11 @@ export const listBodies = tgpu.computeFn({
   }
   // Le corps est long et étroit : on ne compte sa longueur que sur les axes qu'il occupe.
   const size = growthOf(cell)
-  const now = headingOf(cell) >>> 1
-  const before = previousHeadingOf(cell) >>> 1
-  const alongX = now === 0 || before === 0
-  const alongZ = now === 1 || before === 1
+  const heading = headingOf(cell)
+  // Pendant un virage, même un demi-tour, il balaie les deux axes.
+  const turns = heading !== previousHeadingOf(cell)
+  const alongX = turns || heading < 2
+  const alongZ = turns || heading >= 2
   const spanX = std.select(HALF_WIDTH, HALF_LENGTH, alongX) * size
   const spanZ = std.select(HALF_WIDTH, HALF_LENGTH, alongZ) * size
   // Un bond sur terre dépasse au-dessus de la case.

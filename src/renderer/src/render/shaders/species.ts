@@ -134,7 +134,7 @@ export const SPECIES: d.InferInput<typeof Look>[] = [
     gait: [0.2, 1, 0.16, 0.02],
     fish: [0.13, 0.27, 0.36],
     fins: [0.2, 0.13, 0.13, 0.2],
-    coat: [0.055, 0.105, 0.21],
+    coat: [0.06, 0.1, 0.175],
     belly: [0.27, 0.32, 0.38],
     accent: [0.09, 0.14, 0.24],
     stripes: 0
