@@ -10,6 +10,8 @@ import { createQuality } from './ui/quality'
 import { createRulesPanel } from './ui/rulesPanel'
 import { createSimulation } from './sim/simulation'
 import { createPlayback } from './ui/playback'
+import { showStartMenu } from './ui/menu'
+import { MODES, type GameMode } from './game/mode'
 import { DEFAULT_RULES, type Rules } from './sim/rules'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!
@@ -21,10 +23,7 @@ function showError(message: string): void {
   console.error(message)
 }
 
-/** Dimensions type aquarium : large × moins haut × profond. */
 function terrariumDims(maxCells: number): { x: number; y: number; z: number } {
-  // Ratio ~ 2.2 : 1 : 1.4  (largeur : hauteur : profondeur)
-  // Cible ~ 320×144×192 ≈ 8.8M cellules (sous 256³ = 16.7M).
   let x = 320
   let y = 144
   let z = 192
@@ -33,7 +32,6 @@ function terrariumDims(maxCells: number): { x: number; y: number; z: number } {
     y = Math.floor(y * 0.9)
     z = Math.floor(z * 0.9)
   }
-  // Align workgroup 4
   x = Math.max(64, Math.floor(x / 4) * 4)
   y = Math.max(48, Math.floor(y / 4) * 4)
   z = Math.max(64, Math.floor(z / 4) * 4)
@@ -54,18 +52,25 @@ async function start(): Promise<void> {
   let orbit = initialOrbit(grid.dims)
   let rules: Rules = { ...DEFAULT_RULES }
   let tick = 0
+  let mode: GameMode | null = null
 
-  const filter = createPanel(grid.dims, () => redraw())
-  const quality = createQuality(() => redraw())
+  // Déclarations hoisted logiquement : filter/quality avant redraw
+  let filter: ReturnType<typeof createPanel>
+  let quality: ReturnType<typeof createQuality>
+
   const redraw = (): void => requestDraw(orbit, filter, tick, rules, quality.scale)
 
   attachControls(canvas, grid.dims, orbit, (next) => {
     orbit = next
     redraw()
   })
-  window.addEventListener('resize', redraw)
+  window.addEventListener('resize', () => redraw())
+
+  filter = createPanel(grid.dims, () => redraw())
+  quality = createQuality(() => redraw())
   redraw()
-  status.textContent = `WebGPU actif : ${name} | ${dims.x}×${dims.y}×${dims.z} terrarium`
+
+  status.textContent = `WebGPU actif : ${name} | ${dims.x}×${dims.y}×${dims.z}`
   console.info(status.textContent, `| limite ~${maxCells.toLocaleString()} cellules`)
 
   if (grid.volume <= 192 ** 3) {
@@ -73,35 +78,54 @@ async function start(): Promise<void> {
   }
 
   const sim = createSimulation(device, grid, 1234)
-  createRulesPanel((next) => {
-    rules = next
-    sim.setRules(next)
-    redraw()
-  })
 
   const showStatus = (): void => {
     const phase = tick % Math.max(rules.dayLength, 1)
     const dayTicks = Math.floor((rules.dayLength * rules.dayPercent) / 100)
     const dayNight = phase < dayTicks ? 'jour' : 'nuit'
-    status.textContent = `WebGPU actif : ${name} | ${dims.x}×${dims.y}×${dims.z} | tick ${tick} | ${dayNight}`
+    const modeLabel = mode ? MODES[mode].title : '…'
+    status.textContent = `WebGPU actif : ${name} | ${dims.x}×${dims.y}×${dims.z} | ${modeLabel} | tick ${tick} | ${dayNight}`
   }
 
-  createWorldPanel(
-    () => tick > 0,
-    (organisms) => {
-      grid.generate(organisms)
-      sim.reset()
-      tick = 0
+  const enterMode = (selected: GameMode): void => {
+    mode = selected
+    const info = MODES[selected]
+    document.body.classList.remove('menu-open')
+
+    createRulesPanel((next) => {
+      rules = next
+      sim.setRules(next)
+      redraw()
+    })
+
+    const rulesEl = document.querySelector<HTMLDivElement>('#rules')
+    if (rulesEl && !info.editableRules) {
+      rulesEl.style.opacity = '0.55'
+      rulesEl.title = 'Règles verrouillées en Nouvelle partie (S0)'
+    }
+
+    createWorldPanel(
+      () => tick > 0,
+      (organisms) => {
+        grid.generate(organisms)
+        sim.reset()
+        tick = 0
+        showStatus()
+        redraw()
+      }
+    )
+
+    createPlayback(() => {
+      tick = sim.step()
       showStatus()
       redraw()
-    }
-  )
+    })
 
-  createPlayback(() => {
-    tick = sim.step()
     showStatus()
-    redraw()
-  })
+    console.info('[mode]', info.id, info)
+  }
+
+  showStartMenu(enterMode)
 }
 
 start().catch((error: Error) => showError(error.message))
