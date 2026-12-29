@@ -8,7 +8,8 @@ A 3D voxel ecosystem simulator inspired by cellular automata and artificial life
 
 - **3D voxel grid** rendered with WebGPU (ray marching / DDA), no Three.js or similar engine
 - **Cell types:** empty, plant, nutrient, herbivore, carnivore (passive for now), obstacle
-- **Plant growth** into empty neighbours (~2% chance per plant neighbour per tick)
+- **Natural terrain:** continuous relief, a lake with sloping banks and islands
+- **Rooted plants** that spread along the ground and push roots into the top of the soil
 - **Herbivores** with energy, movement, eating, reproduction, and death
 - **Plants as biomass:** eating reduces plant energy; the plant disappears only when fully consumed
 - **Nutrient lifecycle:** uneaten nutrients age and turn into new plants after 10 ticks
@@ -51,6 +52,8 @@ Other scripts:
 | **Step** | Advance one tick |
 | Speed slider | Ticks per second |
 | **Space** | Toggle play / pause |
+| Organismes slider | Approximate number of organisms at start (applies immediately before the first tick) |
+| **Relancer le monde** | Regenerate the starting world |
 
 ## Cell types
 
@@ -65,11 +68,20 @@ Other scripts:
 
 ## Simulation rules (current)
 
-One **tick** updates the whole grid. Neighbourhood: the 6 face-adjacent cells.
+One **tick** updates the whole grid. Every cell also has a medium: soil, water or air.
+
+### Terrain
+
+- Soil is solid: animals and nutrients stay on top of it, only plant roots can enter it.
+- Animals walk on the ground surface (climbing one step up or down) or swim in water.
+- Anything left without support in the air falls.
 
 ### Plants
 
-- Each tick, an empty cell adjacent to a plant has ~2% chance to become a plant (per plant neighbour).
+- A stem needs ground or another stem below it; it spreads sideways along the slope (0.6% chance per tick and per side by default).
+- Stems are limited in height ("Hauteur max", 8 cells). Water plants stay under water.
+- Roots grow down from a plant, up to "Racines" cells deep (3 by default, 0 = surface only). They cannot be eaten and let the plant regrow, but wither once the plant above is gone.
+- A stem cut at its base turns into nutrients.
 - New plants start with biomass energy **10**.
 - When a herbivore eats a plant, the plant loses **2** energy per bite; the herbivore gains **4**.
 - Multiple herbivores can bite the same plant in one tick.
@@ -86,7 +98,7 @@ One **tick** updates the whole grid. Neighbourhood: the 6 face-adjacent cells.
 | Gain from nutrient | +3 |
 | Reproduction threshold | 20 |
 
-- Prefer eating if food is adjacent; otherwise move to a random empty neighbour.
+- Prefer eating if food is within reach (same step, one up or one down); otherwise move to a random empty neighbour.
 - At energy ≥ 20 with an empty neighbour: split energy with offspring.
 - At energy 0: become a nutrient; neighbouring empty cells may also receive nutrients.
 
@@ -99,6 +111,11 @@ One **tick** updates the whole grid. Neighbourhood: the 6 face-adjacent cells.
 ### Ecology feedback
 
 Overpopulation → overgrazing → plants depleted → herbivores starve → nutrients → plants regrow → cycle can restart.
+
+### Carnivores
+
+- Eat a herbivore within reach (one prey feeds a single hunter), otherwise wander; reproduce at energy ≥ 26.
+- Below energy 8 with no prey, they turn into herbivores.
 
 ## Tech stack
 
@@ -161,6 +178,7 @@ Later ideas (open): long-range food sensing, heritable mutations, Margolus neigh
 ## Design notes
 
 - Each compute invocation writes only its own cell → no write conflicts.
+- A tick is three passes: carnivores then herbivores record an intent, then every cell resolves its next state. One winner per destination cell, so no animal is lost or duplicated.
 - Movement and reproduction are pure functions of the current state so empty cells can accept incoming animals deterministically.
 - Simulation and rendering run at independent rates.
 - Full design document (French): [`docs/gdd/GDD - Biosphère 3D.md`](docs/gdd/GDD%20-%20Biosphère%203D.md)

@@ -1,4 +1,4 @@
-// Terrarium rectangulaire : strates Y (sol / eau / air), profil type aquarium.
+// Terrarium rectangulaire : un relief continu (sol), un lac qui remplit les creux, l'air au-dessus.
 // Index : x + y * size_x + z * size_x * size_y
 
 struct Params {
@@ -6,15 +6,36 @@ struct Params {
   size_y: u32,
   size_z: u32,
   seed: u32,
+  // Nombre approximatif d'organismes au départ (plantes + animaux).
+  organisms: u32,
+  _pad0: u32,
+  _pad1: u32,
+  _pad2: u32,
 }
 
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var<storage, read_write> grid: array<u32>;
 
-const PLANT_INITIAL_ENERGY: u32 = 10u;
+const EMPTY: u32 = 0u;
+const PLANT: u32 = 1u;
+const HERBIVORE: u32 = 3u;
+const CARNIVORE: u32 = 4u;
+const OBSTACLE: u32 = 5u;
 const MEDIUM_EARTH: u32 = 0u;
 const MEDIUM_WATER: u32 = 1u;
 const MEDIUM_AIR: u32 = 2u;
+
+const PLANT_INITIAL_ENERGY: u32 = 10u;
+
+// Relief, en fraction de la hauteur du monde.
+const WATER_LEVEL: f32 = 0.34;
+const RELIEF: f32 = 0.24;
+
+// Répartition des organismes de départ (le reste : carnivores).
+const PLANT_SHARE: f32 = 0.80;
+const HERBIVORE_SHARE: f32 = 0.17;
+// Part de la surface couverte par les bosquets où démarre la vie.
+const GROVE_COVER: f32 = 0.12;
 
 fn hash(value: u32) -> u32 {
   let state = value * 747796405u + 2891336453u;
@@ -26,86 +47,87 @@ fn cell(kind: u32, energy: u32, medium: u32) -> u32 {
   return kind | (energy << 3u) | (medium << 8u);
 }
 
+/// Tirage uniforme dans [0, 1) pour une case donnée.
+fn random01(p: vec2i, salt: u32) -> f32 {
+  let h = hash(bitcast<u32>(p.x) ^ hash(bitcast<u32>(p.y) ^ hash(params.seed + salt)));
+  return f32(h >> 8u) / 16777216.0;
+}
+
+/// Bruit de valeur 2D lissé, dans [0, 1].
+fn noise(p: vec2f, salt: u32) -> f32 {
+  let cell_pos = vec2i(floor(p));
+  let f = fract(p);
+  let u = f * f * (3.0 - 2.0 * f);
+  let a = random01(cell_pos, salt);
+  let b = random01(cell_pos + vec2i(1, 0), salt);
+  let c = random01(cell_pos + vec2i(0, 1), salt);
+  let d = random01(cell_pos + vec2i(1, 1), salt);
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+/// Bruit fractal centré sur 0, dans [-1, 1].
+fn relief_noise(p: vec2f) -> f32 {
+  return (noise(p, 11u) * 0.60 + noise(p * 2.1, 12u) * 0.28 + noise(p * 4.3, 13u) * 0.12) * 2.0 - 1.0;
+}
+
+/// Hauteur du sol (nombre de cases de terre) dans la colonne (x, z).
+fn ground_height(x: u32, z: u32) -> i32 {
+  let p = vec2f(f32(x), f32(z));
+  let xf = f32(x) / f32(params.size_x);
+  // Le bassin reste côté +X ; le bruit rend la rive sinueuse.
+  let slope = 1.0 - smoothstep(0.15, 0.95, xf) * 2.0;
+  let raw = slope * 0.62 + relief_noise(p / 58.0) * 0.75 + 0.08;
+  // Aplatit le terrain près du niveau de l'eau : berges en pente douce.
+  let shaped = raw * smoothstep(-0.25, 0.75, abs(raw));
+  let height = (WATER_LEVEL + clamp(shaped, -1.0, 1.2) * RELIEF) * f32(params.size_y);
+  return clamp(i32(round(height)), 3, i32(params.size_y) - 8);
+}
+
 @compute @workgroup_size(4, 4, 4)
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   let sx = params.size_x;
   let sy = params.size_y;
-  let sz = params.size_z;
-  if (id.x >= sx || id.y >= sy || id.z >= sz) {
+  if (id.x >= sx || id.y >= sy || id.z >= params.size_z) {
     return;
   }
   let index = id.x + id.y * sx + id.z * sx * sy;
-  let h = hash(index ^ hash(params.seed));
-  let roll = h % 100000u;
+  let y = i32(id.y);
+  let ground = ground_height(id.x, id.z);
+  let water = i32(round(WATER_LEVEL * f32(sy)));
 
-  let yf = f32(id.y) / f32(sy);
-  let xf = f32(id.x) / f32(sx);
-  // Bassin d'eau côté +X (comme un vrai terrarium coupé).
-  let water_side = xf > 0.52;
-
-  // --- Profil strates (type coupe terrarium) ---
-  // 0–18 % : substrat compact (terre) ; côté eau = galets / fond.
-  // 18–32 % : transition surface / rive.
-  // 32–42 % : eau libre côté bassin, terre/air côté terre.
-  // > 42 %  : air uniquement.
   var medium = MEDIUM_AIR;
-  if (yf < 0.18) {
-    if (water_side) {
-      medium = select(MEDIUM_EARTH, MEDIUM_WATER, (h >> 8u) % 100u < 35u);
-    } else {
-      medium = MEDIUM_EARTH;
-    }
-  } else if (yf < 0.32) {
-    if (water_side) {
-      medium = select(MEDIUM_WATER, MEDIUM_EARTH, (h >> 8u) % 100u < 70u);
-    } else {
-      // Rive / pente terre
-      let r = (h >> 8u) % 100u;
-      if (r < 70u) { medium = MEDIUM_EARTH; }
-      else if (r < 82u) { medium = MEDIUM_WATER; }
-      else { medium = MEDIUM_AIR; }
-    }
-  } else if (yf < 0.42) {
-    if (water_side && (h >> 8u) % 100u < 85u) {
-      medium = MEDIUM_WATER;
-    } else if (!water_side && (h >> 8u) % 100u < 8u) {
-      medium = MEDIUM_EARTH; // quelques buttes
-    } else {
-      medium = MEDIUM_AIR;
-    }
-  } else {
-    medium = MEDIUM_AIR;
+  if (y < ground) {
+    medium = MEDIUM_EARTH;
+  } else if (y < water) {
+    medium = MEDIUM_WATER;
   }
+  var value = cell(EMPTY, 0u, medium);
 
-  var value = cell(0u, 0u, medium);
-
-  // Organismes : jamais en suspension pure dans l'air (sauf nutriments rares qui tombent).
-  if (medium == MEDIUM_EARTH) {
-    if (roll < 90u) {
-      value = cell(1u, PLANT_INITIAL_ENERGY, medium); // plantes au sol
-    } else if (roll < 110u) {
-      value = cell(2u, 0u, medium);
-    } else if (roll < 130u) {
-      value = cell(3u, 14u, medium);
-    } else if (roll < 142u) {
-      value = cell(4u, 28u, medium);
-    } else if (roll < 280u) {
-      value = cell(5u, 0u, medium); // galets / roches
+  let column = vec2i(i32(id.x), i32(id.z));
+  if (y < ground) {
+    // Galets pris dans le sol : le seul contenu de la terre au départ.
+    if (hash(index ^ hash(params.seed)) % 100000u < 140u) {
+      value = cell(OBSTACLE, 0u, medium);
     }
-  } else if (medium == MEDIUM_WATER) {
-    if (roll < 25u) {
-      value = cell(1u, PLANT_INITIAL_ENERGY, medium); // plantes aquatiques
-    } else if (roll < 40u) {
-      value = cell(2u, 0u, medium);
-    } else if (roll < 55u) {
-      value = cell(3u, 12u, medium);
-    } else if (roll < 100u) {
-      value = cell(5u, 0u, medium);
-    }
-  } else {
-    // Air : quasi vide au spawn (pas de plantes flottantes).
-    if (roll < 4u) {
-      value = cell(2u, 0u, medium); // nutriment qui tombera
+  } else if (y == ground) {
+    // Tout ce qui vit démarre posé sur le sol (ou sur le fond du lac).
+    let columns = f32(sx * params.size_z);
+    let density = f32(params.organisms) / columns;
+    let roll = random01(column, 21u);
+    if (roll < 0.0015) {
+      value = cell(OBSTACLE, 0u, medium);
+    } else if (random01(column / 12, 22u) < GROVE_COVER) {
+      // La vie est groupée en bosquets : lisible, et les animaux ont à manger.
+      let pick = random01(column, 23u);
+      // Plafond pour les petits mondes : sinon les plantes prendraient toute la place.
+      let local = min(density / GROVE_COVER, 0.6);
+      if (pick < local * PLANT_SHARE) {
+        value = cell(PLANT, PLANT_INITIAL_ENERGY, medium);
+      } else if (pick < local * (PLANT_SHARE + HERBIVORE_SHARE)) {
+        value = cell(HERBIVORE, 14u, medium);
+      } else if (pick < local) {
+        value = cell(CARNIVORE, 28u, medium);
+      }
     }
   }
 

@@ -18,6 +18,10 @@ export interface Rules {
   dayPercent: number
   /** Facteur de pousse la nuit, sur 100 (30 = 30 %). */
   nightGrowthPercent: number
+  /** Profondeur des racines dans le sol, en cases (0 = plantes en surface uniquement). */
+  rootDepth: number
+  /** Hauteur maximale d'une plante au-dessus du sol, en cases. */
+  plantMaxHeight: number
 }
 
 export const DEFAULT_RULES: Rules = {
@@ -34,14 +38,16 @@ export const DEFAULT_RULES: Rules = {
   gravityChance: 120,
   dayLength: 400,
   dayPercent: 60,
-  nightGrowthPercent: 30
+  nightGrowthPercent: 30,
+  rootDepth: 3,
+  plantMaxHeight: 8
 }
 
 /**
  * Layout du uniform buffer (u32), doit matcher `struct Params` dans tick.wgsl.
  * size_x, size_y, size_z, seed, tick, _pad0 = 6 u32 (24 octets).
  */
-export function packRules(rules: Rules): Uint32Array {
+export function packRules(rules: Rules): Uint32Array<ArrayBuffer> {
   return new Uint32Array([
     rules.growthChance,
     rules.plantInitialEnergy,
@@ -56,7 +62,9 @@ export function packRules(rules: Rules): Uint32Array {
     rules.gravityChance,
     rules.dayLength,
     rules.dayPercent,
-    rules.nightGrowthPercent
+    rules.nightGrowthPercent,
+    rules.rootDepth,
+    rules.plantMaxHeight
   ])
 }
 
