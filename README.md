@@ -9,6 +9,7 @@ A 3D voxel ecosystem simulator inspired by cellular automata and artificial life
 - **3D voxel grid** rendered with WebGPU (ray marching / DDA), no Three.js or similar engine
 - **Lighting:** sun and moon following the day/night cycle, cast shadows, ambient occlusion, translucent water with waves and reflections. Render shaders are written in TypeScript with [TypeGPU](https://docs.swmansion.com/TypeGPU/)
 - **Cell types:** empty, plant, nutrient, herbivore, omnivore, carnivore
+- **Lifelike organisms:** hares, foxes and boars on land, fish in the lake, leafy plants swaying in the wind. Moves are spread between ticks, with walking, turning and feeding motion. One entry per species in `render/shaders/species.ts`
 - **Natural terrain:** continuous relief, a lake with sloping banks and islands
 - **Rooted plants** that spread along the ground and push roots into the top of the soil
 - **Life stages:** young, adult, old, then death, for plants and animals
