@@ -5,6 +5,7 @@ import { initGpu, maxStorageCells } from './gpu/device'
 import { initialOrbit } from './render/camera'
 import { attachControls } from './ui/controls'
 import { createPanel } from './ui/panel'
+import { createWorldPanel } from './ui/worldPanel'
 import { createQuality } from './ui/quality'
 import { createRulesPanel } from './ui/rulesPanel'
 import { createSimulation } from './sim/simulation'
@@ -78,12 +79,27 @@ async function start(): Promise<void> {
     redraw()
   })
 
-  createPlayback(() => {
-    tick = sim.step()
+  const showStatus = (): void => {
     const phase = tick % Math.max(rules.dayLength, 1)
     const dayTicks = Math.floor((rules.dayLength * rules.dayPercent) / 100)
     const dayNight = phase < dayTicks ? 'jour' : 'nuit'
     status.textContent = `WebGPU actif : ${name} | ${dims.x}×${dims.y}×${dims.z} | tick ${tick} | ${dayNight}`
+  }
+
+  createWorldPanel(
+    () => tick > 0,
+    (organisms) => {
+      grid.generate(organisms)
+      sim.reset()
+      tick = 0
+      showStatus()
+      redraw()
+    }
+  )
+
+  createPlayback(() => {
+    tick = sim.step()
+    showStatus()
     redraw()
   })
 }

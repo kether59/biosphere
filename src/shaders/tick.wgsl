@@ -1,5 +1,8 @@
 // Terrarium rectangulaire : terre / eau / air, gravité −Y, jour/nuit.
-// Chaque invocation n'écrit que sa propre case.
+// Un tick = 3 passes sur la grille, chaque invocation n'écrivant que sa propre case :
+//   1. `carnivores` : chaque carnivore note son intention ;
+//   2. `herbivores` : chaque herbivore note la sienne (il sait s'il est chassé) ;
+//   3. `resolve`    : chaque case calcule son prochain état à partir des intentions.
 // Index : x + y * size_x + z * size_x * size_y
 
 struct Params {
@@ -23,11 +26,16 @@ struct Params {
   day_length: u32,
   day_percent: u32,
   night_growth_percent: u32,
+  root_depth: u32,
+  max_height: u32,
 }
 
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var<storage, read> current: array<u32>;
 @group(0) @binding(2) var<storage, read_write> next: array<u32>;
+// Intention des animaux : bits 0-2 action, bits 3-6 direction dans REACH.
+// N'a de sens que pour une case occupée par un animal.
+@group(0) @binding(3) var<storage, read_write> intents: array<u32>;
 
 const EMPTY: u32 = 0u;
 const PLANT: u32 = 1u;
@@ -40,14 +48,37 @@ const MEDIUM_EARTH: u32 = 0u;
 const MEDIUM_WATER: u32 = 1u;
 const MEDIUM_AIR: u32 = 2u;
 
-// Ordre : haut d'abord, puis côtés, puis bas — favorise pousse latérale / verticale.
+const UP: vec3i = vec3i(0, 1, 0);
+const DOWN: vec3i = vec3i(0, -1, 0);
 const NEIGHBORS = array<vec3i, 6>(
   vec3i(0, 1, 0),
   vec3i(1, 0, 0), vec3i(-1, 0, 0),
   vec3i(0, 0, 1), vec3i(0, 0, -1),
   vec3i(0, -1, 0),
 );
-const DOWN: vec3i = vec3i(0, -1, 0);
+
+// Voisinage des animaux : haut, bas, et chaque côté à plat, une marche plus haut
+// ou une marche plus bas. Sans les marches, ils resteraient bloqués sur leur palier.
+// L'opposé de chaque direction est aussi dans la liste.
+const REACH_COUNT: i32 = 14;
+const REACH = array<vec3i, 14>(
+  vec3i(0, 1, 0), vec3i(0, -1, 0),
+  vec3i(1, 0, 0), vec3i(-1, 0, 0), vec3i(0, 0, 1), vec3i(0, 0, -1),
+  vec3i(1, 1, 0), vec3i(-1, 1, 0), vec3i(0, 1, 1), vec3i(0, 1, -1),
+  vec3i(1, -1, 0), vec3i(-1, -1, 0), vec3i(0, -1, 1), vec3i(0, -1, -1),
+);
+
+// Ce qu'un animal décide de faire pendant ce tick.
+const ACT_STAY: u32 = 0u;
+const ACT_DIE: u32 = 1u;
+const ACT_EATEN: u32 = 2u;
+const ACT_FALL: u32 = 3u;
+const ACT_EAT: u32 = 4u;
+const ACT_CONVERT: u32 = 5u;
+const ACT_REPRO: u32 = 6u;
+const ACT_MOVE: u32 = 7u;
+
+const NO_DIR: i32 = -1;
 
 fn hash(value: u32) -> u32 {
   let state = value * 747796405u + 2891336453u;
@@ -99,414 +130,326 @@ fn energy_after_cost(raw: u32) -> u32 {
   return e;
 }
 
-fn animal_ok_medium(medium: u32) -> bool {
-  return medium == MEDIUM_EARTH || medium == MEDIUM_WATER;
+fn load(p: vec3i) -> u32 { return current[index_of(p)]; }
+
+/// Sol sur lequel on peut se tenir : terre (même traversée de racines) ou rocher.
+fn is_ground(p: vec3i) -> bool {
+  if (!in_bounds(p)) { return false; }
+  let v = load(p);
+  return cell_medium(v) == MEDIUM_EARTH || cell_kind(v) == OBSTACLE;
 }
 
-// Une case vide peut accueillir une plante si :
-// - milieu terre ou eau, ou
-// - air mais supporté par dessous (plante / obstacle / terre / eau non vide structurel).
-fn can_grow_plant_here(pos: vec3i, medium: u32) -> bool {
-  if (medium == MEDIUM_EARTH || medium == MEDIUM_WATER) {
-    return true;
-  }
-  // Air : uniquement si appui vertical (grimpantes / piles).
-  let below = pos + DOWN;
-  if (!in_bounds(below)) { return false; }
-  let bv = current[index_of(below)];
-  let bk = cell_kind(bv);
-  let bm = cell_medium(bv);
-  if (bk == PLANT || bk == OBSTACLE) { return true; }
-  if (bk == EMPTY && (bm == MEDIUM_EARTH || bm == MEDIUM_WATER)) { return true; }
-  return false;
+/// Case vide où l'on peut tomber : jamais dans la terre.
+fn is_open(p: vec3i) -> bool {
+  if (!in_bounds(p)) { return false; }
+  let v = load(p);
+  return cell_kind(v) == EMPTY && cell_medium(v) != MEDIUM_EARTH;
 }
 
-fn food_dir(pos: vec3i) -> i32 {
-  for (var i = 0; i < 6; i++) {
-    let npos = pos + NEIGHBORS[i];
-    if (!in_bounds(npos)) { continue; }
-    let k = cell_kind(current[index_of(npos)]);
-    if (k == PLANT || k == NUTRIENT) { return i; }
-  }
-  return -1;
+/// Case où un animal peut aller : à la surface du sol, ou en nageant dans l'eau.
+fn is_walkable(p: vec3i) -> bool {
+  if (!is_open(p)) { return false; }
+  return cell_medium(load(p)) == MEDIUM_WATER || is_ground(p + DOWN);
 }
 
-fn prey_dir(pos: vec3i) -> i32 {
-  for (var i = 0; i < 6; i++) {
-    let npos = pos + NEIGHBORS[i];
-    if (!in_bounds(npos)) { continue; }
-    if (cell_kind(current[index_of(npos)]) == HERBIVORE) { return i; }
-  }
-  return -1;
-}
+// --- Plantes -----------------------------------------------------------------
 
-fn empty_dir(pos: vec3i, salt: u32, for_animal: bool) -> i32 {
-  var candidates: array<i32, 6>;
-  var count = 0;
-  for (var i = 0; i < 6; i++) {
-    let npos = pos + NEIGHBORS[i];
-    if (!in_bounds(npos)) { continue; }
-    let nv = current[index_of(npos)];
-    if (cell_kind(nv) != EMPTY) { continue; }
-    if (for_animal && !animal_ok_medium(cell_medium(nv))) { continue; }
-    candidates[count] = i;
-    count += 1;
-  }
-  if (count == 0) { return -1; }
-  return candidates[i32(rng(pos, salt) % u32(count))];
-}
-
-fn herb_intends_move(src: vec3i, dst: vec3i) -> bool {
-  let value = current[index_of(src)];
-  if (cell_kind(value) != HERBIVORE) { return false; }
-  let energy = energy_after_cost(value);
-  if (energy == 0u) { return false; }
-  if (food_dir(src) >= 0) { return false; }
-  if (energy >= params.herb_repro && empty_dir(src, 1u, true) >= 0) { return false; }
-  let dir = empty_dir(src, 2u, true);
-  if (dir < 0) { return false; }
-  return all(src + NEIGHBORS[dir] == dst);
-}
-
-fn herb_wants_repro(src: vec3i, dst: vec3i) -> bool {
-  let value = current[index_of(src)];
-  if (cell_kind(value) != HERBIVORE) { return false; }
-  let energy = energy_after_cost(value);
-  if (energy == 0u || energy < params.herb_repro) { return false; }
-  if (food_dir(src) >= 0) { return false; }
-  let dir = empty_dir(src, 1u, true);
-  if (dir < 0) { return false; }
-  return all(src + NEIGHBORS[dir] == dst);
-}
-
-fn carn_intends_move(src: vec3i, dst: vec3i) -> bool {
-  let value = current[index_of(src)];
-  if (cell_kind(value) != CARNIVORE) { return false; }
-  let energy = energy_after_cost(value);
-  if (energy == 0u) { return false; }
-  if (prey_dir(src) >= 0) { return false; }
-  // Sous le seuil de conversion, on ne se déplace plus en chasseur (voir conversion).
-  if (energy < 8u) { return false; }
-  if (energy >= params.carn_repro && empty_dir(src, 3u, true) >= 0) { return false; }
-  let dir = empty_dir(src, 4u, true);
-  if (dir < 0) { return false; }
-  return all(src + NEIGHBORS[dir] == dst);
-}
-
-fn carn_wants_repro(src: vec3i, dst: vec3i) -> bool {
-  let value = current[index_of(src)];
-  if (cell_kind(value) != CARNIVORE) { return false; }
-  let energy = energy_after_cost(value);
-  if (energy == 0u || energy < params.carn_repro) { return false; }
-  if (prey_dir(src) >= 0) { return false; }
-  let dir = empty_dir(src, 3u, true);
-  if (dir < 0) { return false; }
-  return all(src + NEIGHBORS[dir] == dst);
-}
-
-fn carn_wants_move(src: vec3i, dst: vec3i) -> bool {
-  if (!carn_intends_move(src, dst)) { return false; }
-  for (var i = 0; i < 6; i++) {
-    let npos = dst + NEIGHBORS[i];
-    if (!in_bounds(npos)) { continue; }
-    if (carn_intends_move(npos, dst)) { return all(npos == src); }
+/// La case de terre est-elle à moins de `root_depth` cases de la surface ?
+fn in_root_zone(p: vec3i) -> bool {
+  for (var k = 1; k <= i32(params.root_depth); k++) {
+    let above = p + UP * k;
+    if (!in_bounds(above)) { return false; }
+    if (cell_medium(load(above)) != MEDIUM_EARTH) { return true; }
   }
   return false;
 }
 
-fn herb_wants_move(src: vec3i, dst: vec3i) -> bool {
-  if (!herb_intends_move(src, dst)) { return false; }
-  for (var i = 0; i < 6; i++) {
-    let npos = dst + NEIGHBORS[i];
-    if (!in_bounds(npos)) { continue; }
-    if (carn_intends_move(npos, dst)) { return false; }
+/// Une plante tient-elle ici ? Tige : sur le sol ou sur une autre tige du même milieu
+/// (une plante aquatique ne sort pas de l'eau). Racine : sous une plante, près de la surface.
+fn plant_supported(p: vec3i, medium: u32) -> bool {
+  if (medium == MEDIUM_EARTH) {
+    return in_bounds(p + UP) && cell_kind(load(p + UP)) == PLANT && in_root_zone(p);
   }
-  for (var i = 0; i < 6; i++) {
-    let npos = dst + NEIGHBORS[i];
-    if (!in_bounds(npos)) { continue; }
-    if (herb_intends_move(npos, dst)) { return all(npos == src); }
+  if (is_ground(p + DOWN)) { return true; }
+  if (!in_bounds(p + DOWN)) { return false; }
+  let below = load(p + DOWN);
+  return cell_kind(below) == PLANT && cell_medium(below) == medium;
+}
+
+fn is_plant(p: vec3i) -> bool {
+  return in_bounds(p) && cell_kind(load(p)) == PLANT;
+}
+
+/// La tige peut-elle encore monter jusqu'à `p` ? La limite varie un peu d'une colonne
+/// à l'autre, pour que les bosquets n'aient pas un sommet plat.
+fn below_max_height(p: vec3i) -> bool {
+  let tallest = max(params.max_height, 1u);
+  let column = hash(u32(p.x) ^ hash(u32(p.z) ^ params.seed));
+  let limit = i32(tallest - column % (tallest / 2u + 1u));
+  for (var k = 1; k <= limit; k++) {
+    if (!is_stem(p + DOWN * k)) { return true; }
   }
   return false;
 }
 
-fn plant_bite_count(food_pos: vec3i) -> u32 {
-  var count = 0u;
-  for (var i = 0; i < 6; i++) {
-    let npos = food_pos + NEIGHBORS[i];
-    if (!in_bounds(npos)) { continue; }
-    let nk = cell_kind(current[index_of(npos)]);
-    // Herbivores + carnivores convertis (qui mangent encore des plantes).
-    if (nk != HERBIVORE) { continue; }
-    if (energy_after_cost(current[index_of(npos)]) == 0u) { continue; }
-    if (food_dir(npos) == (i ^ 1)) { count += 1u; }
+/// Une plante gagne-t-elle cette case vide pendant ce tick ?
+fn plant_grows(p: vec3i, medium: u32) -> bool {
+  if (!plant_supported(p, medium)) { return false; }
+  if (medium != MEDIUM_EARTH && !below_max_height(p)) { return false; }
+  let chance = max(effective_growth(), 1u);
+  var random = rng(p, 0u);
+  // Verticalement : repousse depuis la racine, tige qui monte, racine qui descend.
+  if (is_plant(p + DOWN) || is_plant(p + UP)) {
+    random = hash(random);
+    if (random % 1000u < chance) { return true; }
   }
-  // Note: i^1 n'est plus l'opposé exact avec le nouvel ordre NEIGHBORS.
-  // On re-vérifie directionnellement via food_dir égalité inverse.
-  return count;
-}
-
-fn plant_bite_count_fixed(food_pos: vec3i) -> u32 {
-  var count = 0u;
-  for (var i = 0; i < 6; i++) {
-    let npos = food_pos + NEIGHBORS[i];
-    if (!in_bounds(npos)) { continue; }
-    if (cell_kind(current[index_of(npos)]) != HERBIVORE) { continue; }
-    if (energy_after_cost(current[index_of(npos)]) == 0u) { continue; }
-    // L'herbivore choisit-il bien cette case comme nourriture ?
-    if (food_dir(npos) >= 0 && all(npos + NEIGHBORS[food_dir(npos)] == food_pos)) {
-      count += 1u;
+  if (medium == MEDIUM_EARTH) { return false; }
+  // De côté : la plante suit la pente, une marche plus haut ou plus bas.
+  for (var i = 1; i <= 4; i++) {
+    let side = p + NEIGHBORS[i];
+    if (is_stem(side) || is_stem(side + UP) || is_stem(side + DOWN)) {
+      random = hash(random);
+      if (random % 1000u < chance) { return true; }
     }
   }
+  return false;
+}
+
+/// Plante hors du sol (les racines ne colonisent pas les cases voisines).
+fn is_stem(p: vec3i) -> bool {
+  return is_plant(p) && cell_medium(load(p)) != MEDIUM_EARTH;
+}
+
+// --- Animaux -----------------------------------------------------------------
+
+/// Direction de départ aléatoire : évite que tous préfèrent le même côté.
+fn first_reach(p: vec3i, salt: u32) -> i32 {
+  return i32(rng(p, salt) % u32(REACH_COUNT));
+}
+
+fn herb_food(v: u32) -> bool {
+  // Seul ce qui dépasse du sol se mange : les racines permettent la repousse.
+  let k = cell_kind(v);
+  return (k == PLANT || k == NUTRIENT) && cell_medium(v) != MEDIUM_EARTH;
+}
+
+/// Direction de la première nourriture à portée, ou NO_DIR.
+fn find_food(p: vec3i, carnivore: bool) -> i32 {
+  let first = first_reach(p, 5u);
+  for (var i = 0; i < REACH_COUNT; i++) {
+    let dir = (first + i) % REACH_COUNT;
+    let q = p + REACH[dir];
+    if (!in_bounds(q)) { continue; }
+    let v = load(q);
+    if (select(herb_food(v), cell_kind(v) == HERBIVORE, carnivore)) { return dir; }
+  }
+  return NO_DIR;
+}
+
+/// Direction d'une case libre à portée, tirée au hasard, ou NO_DIR.
+fn find_free(p: vec3i) -> i32 {
+  let first = first_reach(p, 2u);
+  for (var i = 0; i < REACH_COUNT; i++) {
+    let dir = (first + i) % REACH_COUNT;
+    if (is_walkable(p + REACH[dir])) { return dir; }
+  }
+  return NO_DIR;
+}
+
+fn intent(act: u32, dir: i32) -> u32 { return act | (u32(max(dir, 0)) << 3u); }
+fn act_of(p: vec3i) -> u32 { return intents[index_of(p)] & 7u; }
+fn target_of(p: vec3i) -> vec3i {
+  return p + REACH[(intents[index_of(p)] >> 3u) & 15u];
+}
+
+/// L'espèce `kind` occupe-t-elle `q`, avec l'action `act` visant `dst` ?
+fn aims_at(q: vec3i, kind: u32, act: u32, dst: vec3i) -> bool {
+  return in_bounds(q) && cell_kind(load(q)) == kind
+      && act_of(q) == act && all(target_of(q) == dst);
+}
+
+/// Combien d'animaux `kind` visent, pour la manger, la case `p` ?
+fn eaters(p: vec3i, kind: u32) -> u32 {
+  var count = 0u;
+  for (var i = 0; i < REACH_COUNT; i++) {
+    if (aims_at(p + REACH[i], kind, ACT_EAT, p)) { count += 1u; }
+  }
   return count;
 }
 
-fn predator_count(prey_pos: vec3i) -> u32 {
-  var count = 0u;
-  for (var i = 0; i < 6; i++) {
-    let npos = prey_pos + NEIGHBORS[i];
-    if (!in_bounds(npos)) { continue; }
-    if (cell_kind(current[index_of(npos)]) != CARNIVORE) { continue; }
-    if (energy_after_cost(current[index_of(npos)]) == 0u) { continue; }
-    if (prey_dir(npos) >= 0 && all(npos + NEIGHBORS[prey_dir(npos)] == prey_pos)) {
-      count += 1u;
+/// Le carnivore qui obtient la proie `p` (elle ne nourrit qu'un seul chasseur), ou `p`.
+fn hunter_of(p: vec3i) -> vec3i {
+  let first = first_reach(p, 8u);
+  for (var i = 0; i < REACH_COUNT; i++) {
+    let q = p + REACH[(first + i) % REACH_COUNT];
+    if (aims_at(q, CARNIVORE, ACT_EAT, p)) { return q; }
+  }
+  return p;
+}
+
+fn decide(p: vec3i, value: u32, carnivore: bool) -> u32 {
+  let energy = energy_after_cost(value);
+  if (energy == 0u) { return intent(ACT_DIE, 0); }
+  if (cell_medium(value) == MEDIUM_AIR && is_open(p + DOWN)
+      && rng(p, 10u) % 1000u < max(params.gravity_chance, 1u)) {
+    return intent(ACT_FALL, 1); // REACH[1] = bas
+  }
+  let food = find_food(p, carnivore);
+  if (food != NO_DIR) { return intent(ACT_EAT, food); }
+  // Survie : plus de proie + énergie faible → devient herbivore.
+  if (carnivore && energy < 8u) { return intent(ACT_CONVERT, 0); }
+  let free = find_free(p);
+  if (free == NO_DIR) { return intent(ACT_STAY, 0); }
+  let threshold = select(params.herb_repro, params.carn_repro, carnivore);
+  return intent(select(ACT_MOVE, ACT_REPRO, energy >= threshold), free);
+}
+
+fn nutrient_falls(p: vec3i) -> bool {
+  return is_open(p + DOWN)
+      && rng(p, 9u) % 1000u < max(params.gravity_chance, 1u)
+      && eaters(p, HERBIVORE) == 0u;
+}
+
+/// Qui occupe la case vide `dst` au prochain tick ? Un seul gagnant, calculé de la même
+/// façon par la case d'arrivée et par celles de départ : personne ne disparaît ni ne se dédouble.
+/// Renvoie `dst` si personne ne vient. Priorité : chute, carnivores, herbivores.
+fn claimant(dst: vec3i) -> vec3i {
+  let above = dst + UP;
+  if (in_bounds(above)) {
+    let k = cell_kind(load(above));
+    if (k == NUTRIENT && nutrient_falls(above)) { return above; }
+    if ((k == CARNIVORE || k == HERBIVORE) && act_of(above) == ACT_FALL) { return above; }
+  }
+  if (!is_walkable(dst)) { return dst; }
+  let first = first_reach(dst, 6u);
+  var herbivore = dst;
+  for (var i = 0; i < REACH_COUNT; i++) {
+    let q = dst + REACH[(first + i) % REACH_COUNT];
+    if (!in_bounds(q)) { continue; }
+    let k = cell_kind(load(q));
+    if (k != CARNIVORE && k != HERBIVORE) { continue; }
+    if (act_of(q) < ACT_REPRO || any(target_of(q) != dst)) { continue; }
+    if (k == CARNIVORE) { return q; }
+    if (all(herbivore == dst)) { herbivore = q; }
+  }
+  return herbivore;
+}
+
+// --- Prochain état de chaque type de case --------------------------------------
+
+fn next_plant(p: vec3i, value: u32, medium: u32) -> u32 {
+  var energy = cell_energy(value);
+  if (medium == MEDIUM_EARTH) {
+    // Racine privée de sa plante : elle s'épuise peu à peu, mais peut encore repousser.
+    if (!plant_supported(p, medium)) { energy = energy_after_cost(value); }
+    if (energy == 0u) { return make_cell(EMPTY, 0u, medium); }
+    return make_cell(PLANT, energy, medium);
+  }
+  let loss = eaters(p, HERBIVORE) * max(params.plant_bite_loss, 1u);
+  if (loss >= energy) { return make_cell(EMPTY, 0u, medium); }
+  // Tige coupée à la base : elle tombe en nutriments au lieu de flotter.
+  if (!plant_supported(p, medium)) { return make_cell(NUTRIENT, 0u, medium); }
+  return make_cell(PLANT, energy - loss, medium);
+}
+
+fn next_nutrient(p: vec3i, value: u32, medium: u32) -> u32 {
+  if (eaters(p, HERBIVORE) > 0u || nutrient_falls(p)) { return make_cell(EMPTY, 0u, medium); }
+  let age = cell_energy(value) + 1u;
+  if (age >= max(params.nutrient_to_plant, 1u) && plant_supported(p, medium)) {
+    return make_cell(PLANT, max(params.plant_initial, 1u), medium);
+  }
+  // Trop vieux sans support : reste nutriment.
+  return make_cell(NUTRIENT, age, medium);
+}
+
+fn next_animal(p: vec3i, value: u32, kind: u32, medium: u32) -> u32 {
+  let act = act_of(p);
+  let energy = energy_after_cost(value);
+  if (act == ACT_DIE) { return make_cell(NUTRIENT, 0u, medium); }
+  if (act == ACT_EATEN || act == ACT_FALL) { return make_cell(EMPTY, 0u, medium); }
+  if (act == ACT_CONVERT) { return make_cell(HERBIVORE, max(energy, 4u), medium); }
+  if (act == ACT_EAT) {
+    let food = target_of(p);
+    var gain = select(params.gain_nutrient, params.gain_plant, cell_kind(load(food)) == PLANT);
+    if (kind == CARNIVORE) {
+      gain = select(0u, max(params.gain_prey, 1u), all(hunter_of(food) == p));
+    }
+    return make_cell(kind, energy + gain, medium);
+  }
+  if (act >= ACT_REPRO && all(claimant(target_of(p)) == p)) {
+    if (act == ACT_REPRO) { return make_cell(kind, energy - energy / 2u, medium); }
+    return make_cell(EMPTY, 0u, medium);
+  }
+  return make_cell(kind, energy, medium);
+}
+
+fn next_empty(p: vec3i, value: u32, medium: u32) -> u32 {
+  if (medium != MEDIUM_EARTH) {
+    let src = claimant(p);
+    if (any(src != p)) {
+      let v = load(src);
+      let kind = cell_kind(v);
+      if (kind == NUTRIENT) { return make_cell(NUTRIENT, cell_energy(v), medium); }
+      let energy = energy_after_cost(v);
+      return make_cell(kind, select(energy, energy / 2u, act_of(src) == ACT_REPRO), medium);
     }
   }
-  return count;
+  if (plant_grows(p, medium)) {
+    return make_cell(PLANT, max(params.plant_initial, 1u), medium);
+  }
+  // Un animal qui meurt de faim enrichit aussi les cases libres autour de lui.
+  if (is_walkable(p)) {
+    for (var i = 0; i < 6; i++) {
+      let q = p + NEIGHBORS[i];
+      if (!in_bounds(q)) { continue; }
+      let v = load(q);
+      let k = cell_kind(v);
+      if ((k == HERBIVORE || k == CARNIVORE) && energy_after_cost(v) == 0u
+          && hash(rng(p, 7u) + u32(i)) % 1000u < 400u) {
+        return make_cell(NUTRIENT, 0u, medium);
+      }
+    }
+  }
+  return value;
+}
+
+fn outside(id: vec3u) -> bool {
+  return id.x >= params.size_x || id.y >= params.size_y || id.z >= params.size_z;
 }
 
 @compute @workgroup_size(4, 4, 4)
-fn main(@builtin(global_invocation_id) id: vec3<u32>) {
-  if (id.x >= params.size_x || id.y >= params.size_y || id.z >= params.size_z) { return; }
-  let position = vec3i(id);
-  let index = index_of(position);
-  let value = current[index];
+fn carnivores(@builtin(global_invocation_id) id: vec3u) {
+  if (outside(id)) { return; }
+  let p = vec3i(id);
+  let value = load(p);
+  if (cell_kind(value) == CARNIVORE) { intents[index_of(p)] = decide(p, value, true); }
+}
+
+@compute @workgroup_size(4, 4, 4)
+fn herbivores(@builtin(global_invocation_id) id: vec3u) {
+  if (outside(id)) { return; }
+  let p = vec3i(id);
+  let value = load(p);
+  if (cell_kind(value) != HERBIVORE) { return; }
+  if (eaters(p, CARNIVORE) > 0u) { intents[index_of(p)] = intent(ACT_EATEN, 0); }
+  else { intents[index_of(p)] = decide(p, value, false); }
+}
+
+@compute @workgroup_size(4, 4, 4)
+fn resolve(@builtin(global_invocation_id) id: vec3u) {
+  if (outside(id)) { return; }
+  let p = vec3i(id);
+  let value = load(p);
   let kind = cell_kind(value);
   let medium = cell_medium(value);
 
-  if (kind == OBSTACLE) {
-    next[index] = value;
-    return;
+  var result = value;
+  switch kind {
+    case EMPTY: { result = next_empty(p, value, medium); }
+    case PLANT: { result = next_plant(p, value, medium); }
+    case NUTRIENT: { result = next_nutrient(p, value, medium); }
+    case HERBIVORE, CARNIVORE: { result = next_animal(p, value, kind, medium); }
+    default: {}
   }
-
-  if (kind == PLANT) {
-    let bites = plant_bite_count_fixed(position);
-    if (bites == 0u) { next[index] = value; return; }
-    let loss = bites * max(params.plant_bite_loss, 1u);
-    let energy = cell_energy(value);
-    if (loss >= energy) { next[index] = make_cell(EMPTY, 0u, medium); }
-    else { next[index] = make_cell(PLANT, energy - loss, medium); }
-    return;
-  }
-
-  if (kind == NUTRIENT) {
-    if (plant_bite_count_fixed(position) > 0u) {
-      next[index] = make_cell(EMPTY, 0u, medium);
-      return;
-    }
-    let below = position + DOWN;
-    if (in_bounds(below) && cell_kind(current[index_of(below)]) == EMPTY) {
-      if ((medium == MEDIUM_AIR || medium == MEDIUM_WATER)
-          && rng(position, 9u) % 1000u < max(params.gravity_chance, 1u)) {
-        next[index] = make_cell(EMPTY, 0u, medium);
-        return;
-      }
-    }
-    let age = cell_energy(value) + 1u;
-    // Nutriment → plante seulement si le support le permet (pas de flottaison).
-    if (age >= max(params.nutrient_to_plant, 1u) && can_grow_plant_here(position, medium)) {
-      next[index] = make_cell(PLANT, max(params.plant_initial, 1u), medium);
-    } else if (age >= max(params.nutrient_to_plant, 1u)) {
-      // Trop vieux sans support : reste nutriment (ou disparaît doucement).
-      next[index] = make_cell(NUTRIENT, min(age, MAX_ENERGY), medium);
-    } else {
-      next[index] = make_cell(NUTRIENT, age, medium);
-    }
-    return;
-  }
-
-  if (kind == HERBIVORE) {
-    if (predator_count(position) > 0u) {
-      next[index] = make_cell(EMPTY, 0u, medium);
-      return;
-    }
-    var energy = energy_after_cost(value);
-    if (energy == 0u) {
-      next[index] = make_cell(NUTRIENT, 0u, medium);
-      return;
-    }
-    let below = position + DOWN;
-    if (medium == MEDIUM_AIR && in_bounds(below) && cell_kind(current[index_of(below)]) == EMPTY) {
-      if (rng(position, 10u) % 1000u < max(params.gravity_chance, 1u)) {
-        next[index] = make_cell(EMPTY, 0u, medium);
-        return;
-      }
-    }
-    let fdir = food_dir(position);
-    if (fdir >= 0) {
-      let food_kind = cell_kind(current[index_of(position + NEIGHBORS[fdir])]);
-      let gain = select(params.gain_nutrient, params.gain_plant, food_kind == PLANT);
-      energy = min(energy + gain, MAX_ENERGY);
-      next[index] = make_cell(HERBIVORE, energy, medium);
-      return;
-    }
-    if (energy >= params.herb_repro) {
-      let rdir = empty_dir(position, 1u, true);
-      if (rdir >= 0) {
-        next[index] = make_cell(HERBIVORE, energy - energy / 2u, medium);
-        return;
-      }
-    }
-    let mdir = empty_dir(position, 2u, true);
-    if (mdir >= 0) {
-      let dst = position + NEIGHBORS[mdir];
-      if (herb_wants_move(position, dst)) {
-        next[index] = make_cell(EMPTY, 0u, medium);
-        return;
-      }
-    }
-    next[index] = make_cell(HERBIVORE, energy, medium);
-    return;
-  }
-
-  if (kind == CARNIVORE) {
-    var energy = energy_after_cost(value);
-    if (energy == 0u) {
-      next[index] = make_cell(NUTRIENT, 0u, medium);
-      return;
-    }
-    let below = position + DOWN;
-    if (medium == MEDIUM_AIR && in_bounds(below) && cell_kind(current[index_of(below)]) == EMPTY) {
-      if (rng(position, 11u) % 1000u < max(params.gravity_chance, 1u)) {
-        next[index] = make_cell(EMPTY, 0u, medium);
-        return;
-      }
-    }
-    let pdir = prey_dir(position);
-    if (pdir >= 0) {
-      energy = min(energy + max(params.gain_prey, 1u), MAX_ENERGY);
-      next[index] = make_cell(CARNIVORE, energy, medium);
-      return;
-    }
-
-    // Survie : plus de proie + énergie faible → devient herbivore.
-    if (energy < 8u) {
-      next[index] = make_cell(HERBIVORE, max(energy, 4u), medium);
-      return;
-    }
-
-    if (energy >= params.carn_repro) {
-      let rdir = empty_dir(position, 3u, true);
-      if (rdir >= 0) {
-        next[index] = make_cell(CARNIVORE, energy - energy / 2u, medium);
-        return;
-      }
-    }
-    let mdir = empty_dir(position, 4u, true);
-    if (mdir >= 0) {
-      let dst = position + NEIGHBORS[mdir];
-      if (carn_wants_move(position, dst)) {
-        next[index] = make_cell(EMPTY, 0u, medium);
-        return;
-      }
-    }
-    next[index] = make_cell(CARNIVORE, energy, medium);
-    return;
-  }
-
-  if (kind == EMPTY) {
-    let above = position + vec3i(0, 1, 0);
-    if (in_bounds(above)) {
-      let av = current[index_of(above)];
-      let ak = cell_kind(av);
-      let am = cell_medium(av);
-      var falling = false;
-      if (ak == NUTRIENT && (am == MEDIUM_AIR || am == MEDIUM_WATER)) {
-        falling = rng(above, 9u) % 1000u < max(params.gravity_chance, 1u);
-      } else if ((ak == HERBIVORE || ak == CARNIVORE) && am == MEDIUM_AIR) {
-        falling = rng(above, 10u) % 1000u < max(params.gravity_chance, 1u);
-      }
-      if (falling) {
-        let e = select(cell_energy(av), energy_after_cost(av), ak != NUTRIENT);
-        next[index] = make_cell(ak, e, medium);
-        return;
-      }
-    }
-
-    for (var i = 0; i < 6; i++) {
-      let npos = position + NEIGHBORS[i];
-      if (!in_bounds(npos)) { continue; }
-      if (carn_wants_move(npos, position)) {
-        next[index] = make_cell(CARNIVORE, energy_after_cost(current[index_of(npos)]), medium);
-        return;
-      }
-    }
-    for (var i = 0; i < 6; i++) {
-      let npos = position + NEIGHBORS[i];
-      if (!in_bounds(npos)) { continue; }
-      if (carn_wants_repro(npos, position)) {
-        let e = energy_after_cost(current[index_of(npos)]);
-        next[index] = make_cell(CARNIVORE, e / 2u, medium);
-        return;
-      }
-    }
-    for (var i = 0; i < 6; i++) {
-      let npos = position + NEIGHBORS[i];
-      if (!in_bounds(npos)) { continue; }
-      if (herb_wants_move(npos, position)) {
-        next[index] = make_cell(HERBIVORE, energy_after_cost(current[index_of(npos)]), medium);
-        return;
-      }
-    }
-    for (var i = 0; i < 6; i++) {
-      let npos = position + NEIGHBORS[i];
-      if (!in_bounds(npos)) { continue; }
-      if (herb_wants_repro(npos, position)) {
-        let e = energy_after_cost(current[index_of(npos)]);
-        next[index] = make_cell(HERBIVORE, e / 2u, medium);
-        return;
-      }
-    }
-
-    // Pousse : uniquement si support OK, priorité haut + côtés (ordre NEIGHBORS).
-    if (can_grow_plant_here(position, medium)) {
-      var random = rng(position, 0u);
-      let growth = effective_growth();
-      // Neighbors 0..4 = haut + côtés ; 5 = bas (moins favorisé pour coloniser l'air).
-      for (var i = 0; i < 6; i++) {
-        let npos = position + NEIGHBORS[i];
-        if (!in_bounds(npos)) { continue; }
-        if (cell_kind(current[index_of(npos)]) != PLANT) { continue; }
-        // Croissance vers le bas dans l'air : proba réduite.
-        var chance = growth;
-        if (i == 5 && medium == MEDIUM_AIR) {
-          chance = growth / 4u;
-        }
-        random = hash(random);
-        if (random % 1000u < max(chance, 1u)) {
-          next[index] = make_cell(PLANT, max(params.plant_initial, 1u), medium);
-          return;
-        }
-      }
-    }
-
-    for (var i = 0; i < 6; i++) {
-      let npos = position + NEIGHBORS[i];
-      if (!in_bounds(npos)) { continue; }
-      let nv = current[index_of(npos)];
-      let k = cell_kind(nv);
-      if (k != HERBIVORE && k != CARNIVORE) { continue; }
-      if (energy_after_cost(nv) == 0u) {
-        let random = hash(rng(position, 7u) + u32(i));
-        if (random % 1000u < 400u) {
-          next[index] = make_cell(NUTRIENT, 0u, medium);
-          return;
-        }
-      }
-    }
-
-    next[index] = make_cell(EMPTY, 0u, medium);
-    return;
-  }
-
-  next[index] = value;
+  next[index_of(p)] = result;
 }

@@ -12,7 +12,12 @@ export interface Grid {
   size: number
   volume: number
   buffer: GPUBuffer
+  /** Recrée le monde de départ avec environ `organisms` organismes. */
+  generate: (organisms: number) => void
 }
+
+/** Nombre approximatif d'organismes au départ. */
+export const DEFAULT_ORGANISMS = 400
 
 export function createGrid(device: GPUDevice, dims: GridDims, seed: number): Grid {
   const volume = dims.x * dims.y * dims.z
@@ -21,10 +26,9 @@ export function createGrid(device: GPUDevice, dims: GridDims, seed: number): Gri
     usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST
   })
   const params = device.createBuffer({
-    size: 16,
+    size: 32,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
   })
-  device.queue.writeBuffer(params, 0, new Uint32Array([dims.x, dims.y, dims.z, seed]))
 
   const pipeline = device.createComputePipeline({
     layout: 'auto',
@@ -38,23 +42,32 @@ export function createGrid(device: GPUDevice, dims: GridDims, seed: number): Gri
     ]
   })
 
-  const encoder = device.createCommandEncoder()
-  const pass = encoder.beginComputePass()
-  pass.setPipeline(pipeline)
-  pass.setBindGroup(0, bindGroup)
-  pass.dispatchWorkgroups(
-    Math.ceil(dims.x / 4),
-    Math.ceil(dims.y / 4),
-    Math.ceil(dims.z / 4)
-  )
-  pass.end()
-  device.queue.submit([encoder.finish()])
+  const generate = (organisms: number): void => {
+    device.queue.writeBuffer(
+      params,
+      0,
+      new Uint32Array([dims.x, dims.y, dims.z, seed, organisms, 0, 0, 0])
+    )
+    const encoder = device.createCommandEncoder()
+    const pass = encoder.beginComputePass()
+    pass.setPipeline(pipeline)
+    pass.setBindGroup(0, bindGroup)
+    pass.dispatchWorkgroups(
+      Math.ceil(dims.x / 4),
+      Math.ceil(dims.y / 4),
+      Math.ceil(dims.z / 4)
+    )
+    pass.end()
+    device.queue.submit([encoder.finish()])
+  }
+  generate(DEFAULT_ORGANISMS)
 
   return {
     dims,
     size: Math.max(dims.x, dims.y, dims.z),
     volume,
-    buffer
+    buffer,
+    generate
   }
 }
 

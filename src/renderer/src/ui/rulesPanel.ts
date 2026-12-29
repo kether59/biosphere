@@ -14,7 +14,9 @@ const FIELDS: { title: string; fields: Field[] }[] = [
     fields: [
       { key: 'growthChance', label: 'Pousse (/1000)', min: 0, max: 50 },
       { key: 'plantInitialEnergy', label: 'Biomasse initiale', min: 1, max: 31 },
-      { key: 'plantBiteLoss', label: 'Perte / bouchée', min: 1, max: 15 }
+      { key: 'plantBiteLoss', label: 'Perte / bouchée', min: 1, max: 15 },
+      { key: 'plantMaxHeight', label: 'Hauteur max (cases)', min: 1, max: 40 },
+      { key: 'rootDepth', label: 'Racines (cases)', min: 0, max: 8 }
     ]
   },
   {
