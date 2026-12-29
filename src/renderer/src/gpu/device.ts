@@ -11,7 +11,6 @@ export async function initGpu(): Promise<Gpu> {
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })
   if (!adapter) throw new Error('Aucune carte graphique compatible.')
 
-  // Demande explicitement de grands buffers (384³ / 512³).
   const maxStorage = adapter.limits.maxStorageBufferBindingSize
   const maxBuffer = adapter.limits.maxBufferSize
   const device = await adapter.requestDevice({
@@ -31,8 +30,13 @@ export async function initGpu(): Promise<Gpu> {
 
 /** Plus grande taille de cube N telle que N³ * 4 * 2 ≤ limite (grille + next). */
 export function maxGridSize(maxStorageBytes: number): number {
-  // Deux buffers storage (current + next) ; marge de sécurité.
   const perBuffer = Math.floor(maxStorageBytes * 0.45)
   const maxCells = Math.floor(perBuffer / 4)
   return Math.floor(Math.cbrt(maxCells))
+}
+
+/** Nombre max de cellules pour 2 buffers storage (current + next). */
+export function maxStorageCells(maxStorageBytes: number): number {
+  const perBuffer = Math.floor(maxStorageBytes * 0.45)
+  return Math.floor(perBuffer / 4)
 }

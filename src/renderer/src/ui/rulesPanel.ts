@@ -38,6 +38,15 @@ const FIELDS: { title: string; fields: Field[] }[] = [
     fields: [
       { key: 'nutrientToPlantAge', label: 'Âge → plante (ticks)', min: 1, max: 50 }
     ]
+  },
+  {
+    title: 'Terrarium',
+    fields: [
+      { key: 'gravityChance', label: 'Gravité (/1000)', min: 0, max: 500 },
+      { key: 'dayLength', label: 'Cycle jour (ticks)', min: 50, max: 2000 },
+      { key: 'dayPercent', label: 'Jour (%)', min: 10, max: 90 },
+      { key: 'nightGrowthPercent', label: 'Pousse nuit (%)', min: 0, max: 100 }
+    ]
   }
 ]
 

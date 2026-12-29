@@ -15,7 +15,6 @@ export interface Simulation {
   setRules: (rules: Rules) => void
 }
 
-// Renvoie une simulation : step() avance d'un tick, setRules() met à jour les paramètres GPU.
 export function createSimulation(device: GPUDevice, grid: Grid, seed: number): Simulation {
   const next = device.createBuffer({
     size: grid.buffer.size,
@@ -44,7 +43,9 @@ export function createSimulation(device: GPUDevice, grid: Grid, seed: number): S
       { binding: 2, resource: { buffer: next } }
     ]
   })
-  const groups = Math.ceil(grid.size / 4)
+  const groupsX = Math.ceil(grid.dims.x / 4)
+  const groupsY = Math.ceil(grid.dims.y / 4)
+  const groupsZ = Math.ceil(grid.dims.z / 4)
   let tick = 0
 
   return {
@@ -54,13 +55,17 @@ export function createSimulation(device: GPUDevice, grid: Grid, seed: number): S
     },
     step(): number {
       tick++
-      device.queue.writeBuffer(params, 0, new Uint32Array([grid.size, seed, tick, 0]))
+      device.queue.writeBuffer(
+        params,
+        0,
+        new Uint32Array([grid.dims.x, grid.dims.y, grid.dims.z, seed, tick, 0])
+      )
 
       const encoder = device.createCommandEncoder()
       const pass = encoder.beginComputePass()
       pass.setPipeline(pipeline)
       pass.setBindGroup(0, bindGroup)
-      pass.dispatchWorkgroups(groups, groups, groups)
+      pass.dispatchWorkgroups(groupsX, groupsY, groupsZ)
       pass.end()
       encoder.copyBufferToBuffer(next, 0, grid.buffer, 0, grid.buffer.size)
       device.queue.submit([encoder.finish()])

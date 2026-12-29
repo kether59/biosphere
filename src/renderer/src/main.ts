@@ -1,13 +1,14 @@
 import { createRenderer } from './render/renderer'
 import { createGrid, readGrid } from './sim/grid'
 import { countTypes } from './sim/stats'
-import { initGpu, maxGridSize } from './gpu/device'
+import { initGpu, maxStorageCells } from './gpu/device'
 import { initialOrbit } from './render/camera'
 import { attachControls } from './ui/controls'
 import { createPanel } from './ui/panel'
 import { createRulesPanel } from './ui/rulesPanel'
 import { createSimulation } from './sim/simulation'
 import { createPlayback } from './ui/playback'
+import { DEFAULT_RULES, type Rules } from './sim/rules'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!
 const status = document.querySelector<HTMLDivElement>('#status')!
@@ -18,6 +19,25 @@ function showError(message: string): void {
   console.error(message)
 }
 
+/** Dimensions type aquarium : large × moins haut × profond. */
+function terrariumDims(maxCells: number): { x: number; y: number; z: number } {
+  // Ratio ~ 2.2 : 1 : 1.4  (largeur : hauteur : profondeur)
+  // Cible ~ 320×144×192 ≈ 8.8M cellules (sous 256³ = 16.7M).
+  let x = 320
+  let y = 144
+  let z = 192
+  while (x * y * z > maxCells && x > 64) {
+    x = Math.floor(x * 0.9)
+    y = Math.floor(y * 0.9)
+    z = Math.floor(z * 0.9)
+  }
+  // Align workgroup 4
+  x = Math.max(64, Math.floor(x / 4) * 4)
+  y = Math.max(48, Math.floor(y / 4) * 4)
+  z = Math.max(64, Math.floor(z / 4) * 4)
+  return { x, y, z }
+}
+
 async function start(): Promise<void> {
   const { device, name, maxStorageBufferBindingSize } = await initGpu()
   device.lost.then((info) => showError(`Carte graphique perdue : ${info.message}`))
@@ -25,39 +45,43 @@ async function start(): Promise<void> {
     showError(`Erreur GPU : ${event.error.message}`)
   })
 
-  const requested = 256
-  const hardMax = maxGridSize(maxStorageBufferBindingSize)
-  const size = Math.min(requested, hardMax)
-  if (size < requested) {
-    console.warn(
-      `Taille ${requested} trop grande pour cette GPU (max ~${hardMax}). Utilisation de ${size}.`
-    )
-  }
-
-  const grid = createGrid(device, size, 1234)
+  const maxCells = maxStorageCells(maxStorageBufferBindingSize)
+  const dims = terrariumDims(maxCells)
+  const grid = createGrid(device, dims, 1234)
   const requestDraw = createRenderer(device, canvas, grid)
-  let orbit = initialOrbit(grid.size)
-  const filter = createPanel(grid.size, () => redraw())
-  const redraw = (): void => requestDraw(orbit, filter)
-  attachControls(canvas, grid.size, orbit, (next) => {
+  let orbit = initialOrbit(grid.dims)
+  let rules: Rules = { ...DEFAULT_RULES }
+  let tick = 0
+
+  const filter = createPanel(grid.dims, () => redraw())
+  const redraw = (): void => requestDraw(orbit, filter, tick, rules)
+
+  attachControls(canvas, grid.dims, orbit, (next) => {
     orbit = next
     redraw()
   })
   window.addEventListener('resize', redraw)
   redraw()
-  status.textContent = `WebGPU actif : ${name} | ${size}³`
-  console.info(status.textContent, `| limite buffer ~${hardMax}³`)
+  status.textContent = `WebGPU actif : ${name} | ${dims.x}×${dims.y}×${dims.z} terrarium`
+  console.info(status.textContent, `| limite ~${maxCells.toLocaleString()} cellules`)
 
-  if (size <= 192) {
+  if (grid.volume <= 192 ** 3) {
     console.table(countTypes(await readGrid(device, grid)))
   }
 
   const sim = createSimulation(device, grid, 1234)
-  createRulesPanel((rules) => sim.setRules(rules))
+  createRulesPanel((next) => {
+    rules = next
+    sim.setRules(next)
+    redraw()
+  })
 
   createPlayback(() => {
-    const tick = sim.step()
-    status.textContent = `WebGPU actif : ${name} | ${size}³ | tick ${tick}`
+    tick = sim.step()
+    const phase = tick % Math.max(rules.dayLength, 1)
+    const dayTicks = Math.floor((rules.dayLength * rules.dayPercent) / 100)
+    const dayNight = phase < dayTicks ? 'jour' : 'nuit'
+    status.textContent = `WebGPU actif : ${name} | ${dims.x}×${dims.y}×${dims.z} | tick ${tick} | ${dayNight}`
     redraw()
   })
 }
