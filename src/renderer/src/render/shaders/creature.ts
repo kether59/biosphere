@@ -1,10 +1,9 @@
 import { d, std } from 'typegpu'
+import { LastAction, MAX_AGE, Stage } from '../../sim/cell'
 import { traceLayout } from './layout'
 import {
-  Action,
   FIRST_ANIMAL,
   Look,
-  MAX_AGE,
   REACH,
   WATER,
   actionOf,
@@ -59,19 +58,19 @@ const wayLeft = (cell: number): d.v3f => {
   'use gpu'
   const u = traceLayout.$.scene.progress
   const action = actionOf(cell)
-  if (u >= 1 || action === Action.Rest || action === Action.Ate) {
+  if (u >= 1 || action === LastAction.Rest || action === LastAction.Eat) {
     return d.vec3f(0)
   }
   const step = d.vec3f(REACH.$[std.min(facingOf(cell), 13)])
   let rise = d.f32(u)
-  if (action === Action.Fell) {
+  if (action === LastAction.Fall) {
     rise = u * u
   } else if (mediumOf(cell) !== WATER) {
     // Une marche : il monte avant d'avancer, et avance avant de descendre.
     rise = std.select(std.smoothstep(0.35, 1, u), std.smoothstep(0, 0.65, u), step.y > 0)
   }
   const left = step * (1 - d.vec3f(u, rise, u))
-  return left * std.select(d.f32(1), 0.6, action === Action.Born)
+  return left * std.select(d.f32(1), 0.6, action === LastAction.Birth)
 }
 
 /** Le rayon passe-t-il assez près de l'animal pour mériter un calcul complet ? */
@@ -100,11 +99,11 @@ export const poseOf = (home: d.v3i, cell: number): d.Infer<typeof Pose> => {
   const birth = std.select(d.i32(scene.tick) - d.i32(age), d.i32(0), age === MAX_AGE)
   pose.id = hash(d.vec3i(birth, d.i32(kindOf(cell)), 7))
 
-  if (action === Action.Born) {
+  if (action === LastAction.Birth) {
     pose.scale *= 0.3 + 0.7 * u
-  } else if (action === Action.Moved) {
+  } else if (action === LastAction.Move) {
     pose.stride = std.fract(u)
-  } else if (action === Action.Ate) {
+  } else if (action === LastAction.Eat) {
     pose.feeding = std.sin(Math.PI * u)
   }
 
@@ -329,14 +328,15 @@ export const creatureSkin = (cell: number, home: d.v3i, p: d.v3f, detailed: bool
   // Chaque individu a sa nuance ; les affamés sont ternes, les anciens grisonnent.
   let coat = look.coat * (0.8 + 0.4 * pose.id) * (0.7 + 0.3 * energyOf(cell))
   let accent = d.vec3f(look.accent)
-  if (stageOf(cell) === 2) {
+  if (stageOf(cell) === Stage.Old) {
     coat = std.mix(coat, d.vec3f(std.dot(coat, d.vec3f(0.3, 0.5, 0.2)) * 0.8 + 0.07), 0.55)
     accent = std.mix(accent, d.vec3f(0.18), 0.4)
   }
 
   if (!detailed) {
     const normal = std.normalize((at - FAR_CENTER) / (FAR_RADII * FAR_RADII))
-    const albedo = std.mix(look.belly, coat, std.smoothstep(-0.7, -0.1, normal.y))
+    // Couleur un peu ravivée : à quelques pixels, l'animal doit rester repérable.
+    const albedo = std.mix(look.belly, coat * 1.7, std.smoothstep(-0.7, -0.1, normal.y))
     return Skin({ albedo, normal: fromBody(normal, pose.turn), ao: 1, gloss: 0.2 })
   }
 

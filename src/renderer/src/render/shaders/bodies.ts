@@ -1,7 +1,7 @@
 import { d, std, tgpu } from 'typegpu'
+import { LastAction } from '../../sim/cell'
 import { bodyLayout } from './layout'
 import {
-  Action,
   FIRST_ANIMAL,
   REACH,
   WATER,
@@ -54,7 +54,7 @@ export const listBodies = tgpu.computeFn({
   // Boîte balayée pendant le tick, de la case de départ à celle d'arrivée.
   let away = d.vec3f(0)
   const action = actionOf(cell)
-  if (action === Action.Moved || action === Action.Born || action === Action.Fell) {
+  if (action === LastAction.Move || action === LastAction.Birth || action === LastAction.Fall) {
     away = d.vec3f(REACH.$[std.min(facingOf(cell), 13)]) * -1
   }
   // Le corps est long et étroit : on ne compte sa longueur que sur les axes qu'il occupe.
@@ -66,7 +66,7 @@ export const listBodies = tgpu.computeFn({
   const spanX = std.select(HALF_WIDTH, HALF_LENGTH, alongX) * size
   const spanZ = std.select(HALF_WIDTH, HALF_LENGTH, alongZ) * size
   // Un bond sur terre dépasse au-dessus de la case.
-  const leaps = action === Action.Moved && mediumOf(cell) !== WATER
+  const leaps = action === LastAction.Move && mediumOf(cell) !== WATER
   const top = std.select(0.49, 0.72, leaps)
   const low = std.min(away, d.vec3f(0)) - d.vec3f(spanX, 0.49, spanZ)
   const high = std.max(away, d.vec3f(0)) + d.vec3f(spanX, top, spanZ)

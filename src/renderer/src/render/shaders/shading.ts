@@ -1,4 +1,5 @@
 import { d, std } from 'typegpu'
+import { Stage } from '../../sim/cell'
 import { traceLayout } from './layout'
 import { Hit, NOTHING, SOIL, cellAt, insideBounds, isShown, march } from './march'
 import { creatureSkin } from './creature'
@@ -220,7 +221,7 @@ const rootedSurface = (hit: d.Infer<typeof Hit>, p: d.v3f): d.Infer<typeof Surfa
   if (underwater) {
     green = std.mix(green, d.vec3f(0.11, 0.12, 0.025), 0.45)
   }
-  if (stageOf(hit.cell) === 2) {
+  if (stageOf(hit.cell) === Stage.Old) {
     green = std.mix(green, d.vec3f(0.26, 0.15, 0.04), 0.6)
   }
   const above = isSolid(hit.voxel + d.vec3i(0, 1, 0))

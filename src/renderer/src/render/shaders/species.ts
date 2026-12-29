@@ -1,21 +1,14 @@
 import { d, std, tgpu } from 'typegpu'
+import { CellType, MAX_AGE, Medium, Stage } from '../../sim/cell'
 
 // Lecture d'une case (même découpage que sim/cell.ts) et apparence de chaque espèce.
 // Pour ajouter une espèce : une entrée dans SPECIES. Le reste du rendu suit.
 
-export const PLANT = 1
-export const NUTRIENT = 2
+export const PLANT = CellType.Plant
+export const NUTRIENT = CellType.Nutrient
 /** Premier type d'animal : 3 herbivore, 4 carnivore, 5 omnivore. */
-export const FIRST_ANIMAL = 3
-
-export const EARTH = 0
-export const WATER = 1
-
-/** Ce que l'animal a fait pendant le dernier tick. */
-export const Action = { Rest: 0, Moved: 1, Ate: 2, Born: 3, Fell: 4 } as const
-
-/** Âge où le compteur d'une case sature. */
-export const MAX_AGE = 2047
+export const FIRST_ANIMAL = CellType.Herbivore
+export const WATER = Medium.Water
 
 export const kindOf = (cell: number): number => {
   'use gpu'
@@ -67,10 +60,10 @@ export const headingOf = (cell: number): number => {
 export const growthOf = (cell: number): number => {
   'use gpu'
   const stage = stageOf(cell)
-  if (stage === 0) {
+  if (stage === Stage.Young) {
     return 0.6
   }
-  return std.select(d.f32(1), 0.94, stage === 2)
+  return std.select(d.f32(1), 0.94, stage === Stage.Old)
 }
 
 /** Mêmes directions, dans le même ordre, que REACH dans tick.wgsl. */
