@@ -1,6 +1,7 @@
 // Une cellule tient dans un u32 :
 //   bits 0-2    type
-//   bits 3-7    énergie (0–31) : biomasse d'une plante, fraîcheur d'un nutriment
+//   bits 3-7    énergie (0–31) : biomasse d'une plante, fraîcheur d'un nutriment ;
+//               case de terre vide : galerie creusée (31 = fraîche, 0 = terre pleine)
 //   bits 8-9    milieu (terre / eau / air)
 //   bits 10-11  stade de vie (jeune / adulte / ancien), pour les plantes et les animaux
 //   bits 12-22  âge en ticks (0–2047)
@@ -15,7 +16,8 @@ export const CellType = {
   Nutrient: 2,
   Herbivore: 3,
   Carnivore: 4,
-  Omnivore: 5
+  Omnivore: 5,
+  Burrower: 6
 } as const
 
 export type CellType = (typeof CellType)[keyof typeof CellType]

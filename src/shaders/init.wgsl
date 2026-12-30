@@ -15,12 +15,15 @@ struct Params {
 
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var<storage, read_write> grid: array<u32>;
+// Caractères et groupe de chaque animal (découpage : sim/genes.ts).
+@group(0) @binding(2) var<storage, read_write> genes: array<u32>;
 
 const EMPTY: u32 = 0u;
 const PLANT: u32 = 1u;
 const HERBIVORE: u32 = 3u;
 const CARNIVORE: u32 = 4u;
 const OMNIVORE: u32 = 5u;
+const BURROWER: u32 = 6u;
 const MEDIUM_EARTH: u32 = 0u;
 const MEDIUM_WATER: u32 = 1u;
 const MEDIUM_AIR: u32 = 2u;
@@ -35,6 +38,9 @@ const RELIEF: f32 = 0.24;
 const PLANT_SHARE: f32 = 0.64;
 const HERBIVORE_SHARE: f32 = 0.18;
 const OMNIVORE_SHARE: f32 = 0.10;
+// Fouisseurs, en plus, dans la terre sous les bosquets.
+const BURROWER_SHARE: f32 = 0.16;
+const BURROWER_START_DEPTH: i32 = 2;
 // Part de la surface couverte par les bosquets où démarre la vie.
 const GROVE_COVER: f32 = 0.12;
 
@@ -96,6 +102,22 @@ fn ground_height(x: u32, z: u32) -> i32 {
   return clamp(i32(round(height)), 3, i32(params.size_y) - 8);
 }
 
+/// Gènes d'un fondateur : caractères proches de la moyenne, avec de petites différences entre
+/// individus. L'instinct de groupe dépend de l'espèce. Un bosquet = un groupe par espèce.
+fn founder_genes(kind: u32, column: vec2i) -> u32 {
+  var social = 8;
+  if (kind == HERBIVORE) { social = 10; }
+  if (kind == OMNIVORE) { social = 6; }
+  if (kind == BURROWER) { social = 3; }
+  var result = 0u;
+  for (var i = 0u; i < 4u; i++) {
+    let value = select(8, social, i == 2u) + i32(random01(column, 30u + i) * 5.0) - 2;
+    result |= u32(clamp(value, 0, 15)) << (i * 4u);
+  }
+  let clan = u32(random01(column / 12, 40u + kind) * 256.0);
+  return result | (clan << 16u);
+}
+
 @compute @workgroup_size(4, 4, 4)
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   let sx = params.size_x;
@@ -135,5 +157,16 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
   }
 
+  // Les fouisseurs démarrent sous la terre ferme, là où pousseront les racines.
+  if (y == ground - BURROWER_START_DEPTH && ground > water + 1
+      && random01(column / 12, 22u) < GROVE_COVER) {
+    let density = f32(params.organisms) / f32(sx * params.size_z);
+    if (random01(column, 26u) < min(density / GROVE_COVER, 0.6) * BURROWER_SHARE) {
+      value = settler(BURROWER, 24u, medium, column, 140.0);
+    }
+  }
+
   grid[index] = value;
+  let kind = value & 7u;
+  genes[index] = select(0u, founder_genes(kind, column), kind >= HERBIVORE);
 }

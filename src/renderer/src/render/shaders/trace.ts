@@ -1,7 +1,7 @@
 import { d, std, tgpu } from 'typegpu'
 import { traceLayout } from './layout'
 import { NOTHING, march } from './march'
-import { background, shade, throughWater } from './shading'
+import { background, shade, throughEarth, throughWater } from './shading'
 
 /** Un rayon par pixel, couleur linéaire HDR (la conversion écran se fait dans post.ts). */
 export const traceFragment = tgpu.fragmentFn({
@@ -24,6 +24,7 @@ export const traceFragment = tgpu.fragmentFn({
   } else {
     color = shade(hit, origin, dir, true)
   }
+  color = throughEarth(hit, color)
   color = throughWater(hit, origin, dir, color)
   // Borne les pixels extrêmes pour que l'accumulation reste stable.
   return d.vec4f(std.clamp(color, d.vec3f(0), d.vec3f(20)), 1)

@@ -22,6 +22,10 @@ export function createSimulation(device: GPUDevice, grid: Grid, seed: number): S
     size: grid.buffer.size,
     usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC
   })
+  const nextGenes = device.createBuffer({
+    size: grid.genes.size,
+    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC
+  })
   // Intentions des animaux, écrites par les trois premières passes et lues par la dernière.
   const intents = device.createBuffer({ size: grid.buffer.size, usage: GPUBufferUsage.STORAGE })
   const params = device.createBuffer({
@@ -37,7 +41,14 @@ export function createSimulation(device: GPUDevice, grid: Grid, seed: number): S
 
   // Les quatre passes partagent les mêmes buffers, donc une disposition explicite :
   // avec layout 'auto', chaque pipeline aurait la sienne, incompatible avec les autres.
-  const types: GPUBufferBindingType[] = ['uniform', 'read-only-storage', 'storage', 'storage']
+  const types: GPUBufferBindingType[] = [
+    'uniform',
+    'read-only-storage',
+    'storage',
+    'storage',
+    'read-only-storage',
+    'storage'
+  ]
   const bindGroupLayout = device.createBindGroupLayout({
     entries: types.map((type, binding) => ({
       binding,
@@ -47,12 +58,12 @@ export function createSimulation(device: GPUDevice, grid: Grid, seed: number): S
   })
   const layout = device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayout] })
   const module = device.createShaderModule({ code: shaderCode })
-  const pipelines = ['carnivores', 'omnivores', 'herbivores', 'resolve'].map((entryPoint) =>
+  const pipelines = ['carnivores', 'omnivores', 'prey', 'resolve'].map((entryPoint) =>
     device.createComputePipeline({ layout, compute: { module, entryPoint } })
   )
   const bindGroup = device.createBindGroup({
     layout: bindGroupLayout,
-    entries: [params, grid.buffer, next, intents].map((buffer, binding) => ({
+    entries: [params, grid.buffer, next, intents, grid.genes, nextGenes].map((buffer, binding) => ({
       binding,
       resource: { buffer }
     }))
@@ -87,6 +98,7 @@ export function createSimulation(device: GPUDevice, grid: Grid, seed: number): S
       }
       pass.end()
       encoder.copyBufferToBuffer(next, 0, grid.buffer, 0, grid.buffer.size)
+      encoder.copyBufferToBuffer(nextGenes, 0, grid.genes, 0, grid.genes.size)
       device.queue.submit([encoder.finish()])
       return tick
     }

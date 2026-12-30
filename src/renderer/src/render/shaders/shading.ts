@@ -1,7 +1,7 @@
 import { d, std } from 'typegpu'
 import { Stage } from '../../sim/cell'
 import { traceLayout } from './layout'
-import { Hit, NOTHING, SOIL, cellAt, insideBounds, isShown, march } from './march'
+import { Hit, NOTHING, SOIL, cellAt, insideBounds, isHollow, isShown, march } from './march'
 import { creatureSkin } from './creature'
 import { hash, valueNoise } from './noise'
 import { Part, plantSize } from './plant'
@@ -81,7 +81,7 @@ const isSolid = (p: d.v3i): number => {
   }
   const cell = cellAt(p)
   if (mediumOf(cell) === 0) {
-    return d.f32(1)
+    return std.select(d.f32(1), d.f32(0), isHollow(p, cell))
   }
   // Les animaux bougent : leur ombre portée suffit à les ancrer au sol.
   return std.select(d.f32(0), 0.55, kindOf(cell) === PLANT && isShown(PLANT))
@@ -187,6 +187,11 @@ const soilSurface = (hit: d.Infer<typeof Hit>, p: d.v3f): d.Infer<typeof Surface
   } else if (buried === NUTRIENT && isShown(NUTRIENT)) {
     const crumb = 1 - std.smoothstep(0.2, 0.26, std.length(d.vec2f(pu, pv)))
     albedo = std.mix(albedo, d.vec3f(0.4, 0.23, 0.08), crumb * 0.7)
+  }
+  // Taupinière : terre fraîche et sombre au-dessus d'une galerie toute proche de la surface.
+  if (n.y > 0 && buried === 0 && energyOf(hit.cell) > 0) {
+    const mound = std.smoothstep(0.55, 0.2, std.length(d.vec2f(pu, pv)) + speckle * 0.8)
+    albedo = std.mix(albedo, d.vec3f(0.06, 0.035, 0.022) * (0.8 + shadeOfCell * 0.5), mound * energyOf(hit.cell) * 0.85)
   }
   // Tapis vert au pied des plantes.
   if (n.y > 0 && insideBounds(front)) {
@@ -350,6 +355,18 @@ const waveNormal = (p: d.v3f, distance: number): d.v3f => {
     a * 0.019 + b * 0.05 + c * 0.025 + e * 0.022
   )
   return std.normalize(d.vec3f(slope.x * calm, 1, slope.y * calm))
+}
+
+/** Vue souterraine : la terre devient une brume brune, où les galeries dessinent des tubes clairs. */
+export const throughEarth = (hit: d.Infer<typeof Hit>, behind: d.v3f): d.v3f => {
+  'use gpu'
+  const scene = traceLayout.$.scene
+  if (scene.xray === 0) {
+    return d.vec3f(behind)
+  }
+  const glow = scene.ambientSky + scene.lightColor * (0.3 * std.max(scene.lightDir.y, 0))
+  const fogged = std.mix(d.vec3f(0.11, 0.07, 0.045) * glow, behind, std.exp(-0.055 * hit.earthLength))
+  return std.mix(d.vec3f(0.62, 0.4, 0.17) * glow, fogged, std.exp(-0.16 * hit.tunnelLength))
 }
 
 /** Ajoute l'eau traversée devant `behind` : absorption, teinte, reflets et éclat du soleil. */

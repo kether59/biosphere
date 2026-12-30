@@ -5,12 +5,12 @@ import { Look, SPECIES } from './species'
 export const BRICK = 4
 export const BRICK_SHIFT = 2
 
-// Contenu d'une brique : bits 1 à 5 = types présents (comme le masque des filtres).
+// Contenu d'une brique : bits 1 à 6 = types présents (comme le masque des filtres).
 export const HAS_EARTH = 1 << 0
-export const HAS_WATER = 1 << 6
-export const HAS_AIR = 1 << 7
+export const HAS_WATER = 1 << 7
+export const HAS_AIR = 1 << 8
 /** Un animal, peut-être venu d'une brique voisine, touche cette brique. */
-export const HAS_BODY = 1 << 8
+export const HAS_BODY = 1 << 9
 
 /** Tout ce qui varie d'une image à l'autre. TypeGPU calcule l'alignement des champs. */
 export const Scene = d.struct({
@@ -41,7 +41,11 @@ export const Scene = d.struct({
   time: d.f32,
   /** Avancée entre le tick précédent (0) et le tick courant (1). */
   progress: d.f32,
-  tick: d.u32
+  tick: d.u32,
+  /** 1 : la terre devient translucide (racines, galeries et fouisseurs visibles). */
+  xray: d.u32,
+  /** 1 : chaque groupe d'animaux a sa couleur. */
+  tribes: d.u32
 })
 
 export const traceLayout = tgpu.bindGroupLayout({
@@ -50,7 +54,9 @@ export const traceLayout = tgpu.bindGroupLayout({
   bricks: { storage: d.arrayOf(d.u32) },
   /** Deux mots par case : les animaux qui peuvent la toucher (voir bodies.ts). */
   bodies: { storage: d.arrayOf(d.u32) },
-  species: { uniform: d.arrayOf(Look, SPECIES.length) }
+  species: { uniform: d.arrayOf(Look, SPECIES.length) },
+  /** Gènes des animaux (voir sim/genes.ts), pour la couleur des groupes. */
+  genes: { storage: d.arrayOf(d.u32) }
 })
 
 export const bodyLayout = tgpu.bindGroupLayout({

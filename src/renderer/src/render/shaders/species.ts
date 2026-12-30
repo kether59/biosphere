@@ -6,7 +6,7 @@ import { CellType, MAX_AGE, Medium, Stage } from '../../sim/cell'
 
 export const PLANT = CellType.Plant
 export const NUTRIENT = CellType.Nutrient
-/** Premier type d'animal : 3 herbivore, 4 carnivore, 5 omnivore. */
+/** Premier type d'animal : 3 herbivore, 4 carnivore, 5 omnivore, 6 fouisseur. */
 export const FIRST_ANIMAL = CellType.Herbivore
 export const WATER = Medium.Water
 
@@ -174,5 +174,24 @@ export const SPECIES: d.InferInput<typeof Look>[] = [
     belly: [0.2, 0.13, 0.07],
     accent: [0.045, 0.026, 0.015],
     stripes: 0.2
+  },
+  {
+    // Fouisseur : une taupe au pelage violacé, trapue, museau pointu et larges pattes roses.
+    // Elle ne nage pas ; sa forme de poisson ne sert jamais.
+    hip: [-0.2, -0.17, 0.22],
+    chest: [-0.19, 0.1, 0.21],
+    head: [-0.2, 0.3, 0.13],
+    muzzle: [-0.24, 0.52, 0.035],
+    earBase: [0.05, -0.12, 0.3, 0.02],
+    earTip: [0.06, -0.11, 0.3, 0.015],
+    legs: [0.2, 0.2, -0.22, 0.062],
+    tail: [-0.2, -0.5, 0.03, 0.015],
+    gait: [0, 3, 0.1, 0.03],
+    fish: [0.13, 0.13, 0.3],
+    fins: [0.1, 0.1, 0.1, 0.1],
+    coat: [0.075, 0.05, 0.095],
+    belly: [0.13, 0.09, 0.13],
+    accent: [0.62, 0.27, 0.24],
+    stripes: 0
   }
 ]

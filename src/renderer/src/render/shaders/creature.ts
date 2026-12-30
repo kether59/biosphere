@@ -89,7 +89,7 @@ export const poseOf = (home: d.v3i, cell: number): d.Infer<typeof Pose> => {
   const u = scene.progress
   const action = actionOf(cell)
   const pose = Pose()
-  pose.species = std.min(kindOf(cell) - FIRST_ANIMAL, 2)
+  pose.species = std.min(kindOf(cell) - FIRST_ANIMAL, 3)
   pose.swims = std.select(d.u32(0), d.u32(1), mediumOf(cell) === WATER)
   pose.scale = growthOf(cell) * (0.9 + 0.1 * energyOf(cell))
   pose.center = d.vec3f(home) + 0.5 - wayLeft(cell)
@@ -328,6 +328,19 @@ export const creatureSkin = (cell: number, home: d.v3i, p: d.v3f, detailed: bool
   // Chaque individu a sa nuance ; les affamés sont ternes, les anciens grisonnent.
   let coat = look.coat * (0.8 + 0.4 * pose.id) * (0.7 + 0.3 * energyOf(cell))
   let accent = d.vec3f(look.accent)
+  if (traceLayout.$.scene.xray === 1 && mediumOf(cell) === 0) {
+    // Un pelage clair, pour repérer les fouisseurs à travers la terre.
+    coat = d.vec3f(0.62, 0.3, 0.8)
+  }
+  if (traceLayout.$.scene.tribes === 1) {
+    // Une teinte vive par groupe ; le nombre d'or écarte les teintes de numéros voisins.
+    const dims = traceLayout.$.scene.dims
+    const genes = traceLayout.$.genes[home.x + (home.y + home.z * dims.y) * dims.x]
+    const hue = std.fract(d.f32((genes >>> 16) & 255) * 0.618034)
+    const wheel = std.abs(std.fract(d.vec3f(hue) + d.vec3f(0, 2 / 3, 1 / 3)) * 6 - 3)
+    coat = std.saturate(wheel - 1) * 0.5 + 0.03
+    accent = coat * 0.5
+  }
   if (stageOf(cell) === Stage.Old) {
     coat = std.mix(coat, d.vec3f(std.dot(coat, d.vec3f(0.3, 0.5, 0.2)) * 0.8 + 0.07), 0.55)
     accent = std.mix(accent, d.vec3f(0.18), 0.4)

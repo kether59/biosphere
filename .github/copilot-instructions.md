@@ -12,7 +12,8 @@ Simulateur d'écosystème 3D (voxels) en application autonome : Electron, electr
 ## Données
 - Grille N³ dans un storage buffer, un `u32` par cellule, index `x + y*N + z*N*N`.
 - Bits 0-2 : type. Bits 3-7 : énergie (0 à 31). Bits 8-9 : milieu. Bits 10-11 : stade de vie. Bits 12-22 : âge. Bits 23-31 : orientation et dernière action, pour le rendu.
-- Types : 0 vide, 1 plante (vert), 2 nutriment (marron), 3 végétarien (bleu), 4 carnivore (rouge), 5 omnivore (ocre).
+- Types : 0 vide, 1 plante (vert), 2 nutriment (marron), 3 végétarien (bleu), 4 carnivore (rouge), 5 omnivore (ocre), 6 fouisseur (violet).
+- Gènes des animaux : second buffer de N³ `u32` (quatre caractères, groupe, génération), décrit dans `sim/genes.ts`. Les gènes suivent l'animal dans la passe `resolve`.
 - `sim/cell.ts` fait référence : les shaders reprennent les mêmes valeurs.
 
 ## Façon de travailler

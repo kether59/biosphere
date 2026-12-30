@@ -12,6 +12,8 @@ export interface Grid {
   size: number
   volume: number
   buffer: GPUBuffer
+  /** Gènes des animaux, un u32 par case (voir genes.ts). */
+  genes: GPUBuffer
   /** Recrée le monde de départ avec environ `organisms` organismes. */
   generate: (organisms: number) => void
 }
@@ -24,6 +26,10 @@ export function createGrid(device: GPUDevice, dims: GridDims, seed: number): Gri
   const buffer = device.createBuffer({
     size: volume * Uint32Array.BYTES_PER_ELEMENT,
     usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST
+  })
+  const genes = device.createBuffer({
+    size: buffer.size,
+    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
   })
   const params = device.createBuffer({
     size: 32,
@@ -38,7 +44,8 @@ export function createGrid(device: GPUDevice, dims: GridDims, seed: number): Gri
     layout: pipeline.getBindGroupLayout(0),
     entries: [
       { binding: 0, resource: { buffer: params } },
-      { binding: 1, resource: { buffer } }
+      { binding: 1, resource: { buffer } },
+      { binding: 2, resource: { buffer: genes } }
     ]
   })
 
@@ -67,6 +74,7 @@ export function createGrid(device: GPUDevice, dims: GridDims, seed: number): Gri
     size: Math.max(dims.x, dims.y, dims.z),
     volume,
     buffer,
+    genes,
     generate
   }
 }
