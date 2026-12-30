@@ -22,7 +22,7 @@ export function createSimulation(device: GPUDevice, grid: Grid, seed: number): S
     size: grid.buffer.size,
     usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC
   })
-  // Intentions des animaux, écrites par les deux premières passes et lues par la dernière.
+  // Intentions des animaux, écrites par les trois premières passes et lues par la dernière.
   const intents = device.createBuffer({ size: grid.buffer.size, usage: GPUBufferUsage.STORAGE })
   const params = device.createBuffer({
     size: PARAMS_BYTE_LENGTH,
@@ -35,7 +35,7 @@ export function createSimulation(device: GPUDevice, grid: Grid, seed: number): S
   }
   writeRules()
 
-  // Les trois passes partagent les mêmes buffers, donc une disposition explicite :
+  // Les quatre passes partagent les mêmes buffers, donc une disposition explicite :
   // avec layout 'auto', chaque pipeline aurait la sienne, incompatible avec les autres.
   const types: GPUBufferBindingType[] = ['uniform', 'read-only-storage', 'storage', 'storage']
   const bindGroupLayout = device.createBindGroupLayout({
@@ -47,7 +47,7 @@ export function createSimulation(device: GPUDevice, grid: Grid, seed: number): S
   })
   const layout = device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayout] })
   const module = device.createShaderModule({ code: shaderCode })
-  const pipelines = ['carnivores', 'herbivores', 'resolve'].map((entryPoint) =>
+  const pipelines = ['carnivores', 'omnivores', 'herbivores', 'resolve'].map((entryPoint) =>
     device.createComputePipeline({ layout, compute: { module, entryPoint } })
   )
   const bindGroup = device.createBindGroup({

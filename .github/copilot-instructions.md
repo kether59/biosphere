@@ -7,11 +7,12 @@ Simulateur d'écosystème 3D (voxels) en application autonome : Electron, electr
 - `src/renderer/src` : `gpu/`, `sim/`, `render/`, `ui/`, `main.ts`
 - `src/shaders` : fichiers `.wgsl` de la simulation, importés avec `?raw`
 - `src/renderer/src/render/shaders` : shaders du rendu, en TypeScript avec TypeGPU (fonctions `'use gpu'`). Doc livrée dans `node_modules/typegpu/skills/typegpu/SKILL.md`
+- Apparence des animaux : une entrée par espèce dans `render/shaders/species.ts` (silhouette et robe) ; la posture et l'animation sont dans `creature.ts`, les plantes dans `plant.ts`
 
 ## Données
 - Grille N³ dans un storage buffer, un `u32` par cellule, index `x + y*N + z*N*N`.
-- Bits 0-2 : type. Bits 3-7 : énergie (0 à 31). Le reste est réservé.
-- Types : 0 vide, 1 plante (vert), 2 nutriment (marron), 3 végétarien (bleu), 4 carnivore (rouge), 5 obstacle (gris).
+- Bits 0-2 : type. Bits 3-7 : énergie (0 à 31). Bits 8-9 : milieu. Bits 10-11 : stade de vie. Bits 12-22 : âge. Bits 23-31 : orientation et dernière action, pour le rendu.
+- Types : 0 vide, 1 plante (vert), 2 nutriment (marron), 3 végétarien (bleu), 4 carnivore (rouge), 5 omnivore (ocre).
 - `sim/cell.ts` fait référence : les shaders reprennent les mêmes valeurs.
 
 ## Façon de travailler

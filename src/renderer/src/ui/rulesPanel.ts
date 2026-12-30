@@ -14,32 +14,63 @@ const FIELDS: { title: string; fields: Field[] }[] = [
     title: 'Plantes',
     fields: [
       { key: 'growthChance', label: 'Pousse (/1000)', min: 0, max: 50 },
+      { key: 'seedRain', label: 'Graines au vent', min: 0, max: 50 },
       { key: 'plantInitialEnergy', label: 'Biomasse initiale', min: 1, max: 31 },
+      { key: 'plantRegrow', label: 'Photosynthèse', min: 0, max: 200 },
       { key: 'plantBiteLoss', label: 'Perte / bouchée', min: 1, max: 15 },
-      { key: 'plantMaxHeight', label: 'Hauteur max (cases)', min: 1, max: 40 },
-      { key: 'rootDepth', label: 'Racines (cases)', min: 0, max: 8 }
+      { key: 'plantLifespan', label: 'Durée de vie', min: 100, max: 2000, step: 50 },
+      { key: 'plantMaxHeight', label: 'Hauteur max', min: 1, max: 40 },
+      { key: 'rootDepth', label: 'Racines', min: 0, max: 8 }
+    ]
+  },
+  {
+    title: 'Nutriments',
+    fields: [
+      { key: 'decayTicks', label: 'Décomposition', min: 5, max: 300, step: 5 },
+      { key: 'germinationPercent', label: 'Germination (%)', min: 0, max: 100 },
+      { key: 'fertility', label: 'Engrais (×)', min: 1, max: 10 }
+    ]
+  },
+  {
+    title: 'Tous les animaux',
+    fields: [
+      { key: 'energyCostPeriod', label: 'Ticks par énergie', min: 1, max: 30 },
+      { key: 'vision', label: 'Vue', min: 1, max: 12 },
+      { key: 'alertness', label: 'Vigilance (%)', min: 0, max: 100 },
+      { key: 'youthPercent', label: 'Enfance (%)', min: 0, max: 60 },
+      { key: 'mateRange', label: 'Partenaire (0 : non)', min: 0, max: 24 }
     ]
   },
   {
     title: 'Herbivores',
     fields: [
       { key: 'gainPlant', label: 'Gain (plante)', min: 1, max: 20 },
+      { key: 'herbReproThreshold', label: 'Seuil reprod.', min: 5, max: 31 },
+      { key: 'herbCrowd', label: 'Voisins max', min: 1, max: 40 },
+      { key: 'herbLifespan', label: 'Durée de vie', min: 100, max: 2000, step: 50 }
+    ]
+  },
+  {
+    title: 'Omnivores',
+    fields: [
       { key: 'gainNutrient', label: 'Gain (nutriment)', min: 1, max: 15 },
-      { key: 'herbReproThreshold', label: 'Seuil reproduction', min: 5, max: 31 },
-      { key: 'energyCostPeriod', label: 'Coût tous les N ticks', min: 1, max: 20 }
+      { key: 'omniReproThreshold', label: 'Seuil reprod.', min: 5, max: 31 },
+      { key: 'omniLifespan', label: 'Durée de vie', min: 100, max: 2000, step: 50 }
     ]
   },
   {
     title: 'Carnivores',
     fields: [
       { key: 'gainPrey', label: 'Gain (proie)', min: 1, max: 31 },
-      { key: 'carnReproThreshold', label: 'Seuil reproduction', min: 5, max: 31 }
+      { key: 'carnReproThreshold', label: 'Seuil reprod.', min: 5, max: 31 },
+      { key: 'carnLifespan', label: 'Durée de vie', min: 100, max: 2000, step: 50 }
     ]
   },
   {
-    title: 'Nutriments',
+    title: 'Chasse (omnivores, carnivores)',
     fields: [
-      { key: 'nutrientToPlantAge', label: 'Âge → plante (ticks)', min: 1, max: 50 }
+      { key: 'huntSuccess', label: 'Réussite (%)', min: 0, max: 100 },
+      { key: 'hunterCrowd', label: 'Voisins max', min: 1, max: 20 }
     ]
   },
   {

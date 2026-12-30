@@ -20,7 +20,7 @@ const EMPTY: u32 = 0u;
 const PLANT: u32 = 1u;
 const HERBIVORE: u32 = 3u;
 const CARNIVORE: u32 = 4u;
-const OBSTACLE: u32 = 5u;
+const OMNIVORE: u32 = 5u;
 const MEDIUM_EARTH: u32 = 0u;
 const MEDIUM_WATER: u32 = 1u;
 const MEDIUM_AIR: u32 = 2u;
@@ -32,8 +32,9 @@ const WATER_LEVEL: f32 = 0.34;
 const RELIEF: f32 = 0.24;
 
 // Répartition des organismes de départ (le reste : carnivores).
-const PLANT_SHARE: f32 = 0.80;
-const HERBIVORE_SHARE: f32 = 0.17;
+const PLANT_SHARE: f32 = 0.64;
+const HERBIVORE_SHARE: f32 = 0.18;
+const OMNIVORE_SHARE: f32 = 0.10;
 // Part de la surface couverte par les bosquets où démarre la vie.
 const GROVE_COVER: f32 = 0.12;
 
@@ -45,6 +46,18 @@ fn hash(value: u32) -> u32 {
 
 fn cell(kind: u32, energy: u32, medium: u32) -> u32 {
   return kind | (energy << 3u) | (medium << 8u);
+}
+
+/// Organisme de départ : jeune ou adulte, d'un âge tiré au hasard pour que toute une
+/// génération ne vieillisse pas en même temps. Le premier tick recalcule le stade exact.
+fn settler(kind: u32, energy: u32, medium: u32, column: vec2i, adult_age: f32) -> u32 {
+  let age = u32(adult_age * 3.0 * random01(column, 24u));
+  let stage = select(0u, 1u, f32(age) >= adult_age);
+  let value = cell(kind, energy, medium) | (stage << 10u) | (age << 12u);
+  if (kind == PLANT) { return value; }
+  // Regard dans une direction horizontale au hasard : 2 à 5 dans REACH, cap 0 à 3 (voir cell.ts).
+  let heading = u32(random01(column, 25u) * 4.0);
+  return value | ((heading + 2u) << 23u) | (heading << 30u);
 }
 
 /// Tirage uniforme dans [0, 1) pour une case donnée.
@@ -104,30 +117,21 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   var value = cell(EMPTY, 0u, medium);
 
   let column = vec2i(i32(id.x), i32(id.z));
-  if (y < ground) {
-    // Galets pris dans le sol : le seul contenu de la terre au départ.
-    if (hash(index ^ hash(params.seed)) % 100000u < 140u) {
-      value = cell(OBSTACLE, 0u, medium);
-    }
-  } else if (y == ground) {
-    // Tout ce qui vit démarre posé sur le sol (ou sur le fond du lac).
-    let columns = f32(sx * params.size_z);
-    let density = f32(params.organisms) / columns;
-    let roll = random01(column, 21u);
-    if (roll < 0.0015) {
-      value = cell(OBSTACLE, 0u, medium);
-    } else if (random01(column / 12, 22u) < GROVE_COVER) {
-      // La vie est groupée en bosquets : lisible, et les animaux ont à manger.
-      let pick = random01(column, 23u);
-      // Plafond pour les petits mondes : sinon les plantes prendraient toute la place.
-      let local = min(density / GROVE_COVER, 0.6);
-      if (pick < local * PLANT_SHARE) {
-        value = cell(PLANT, PLANT_INITIAL_ENERGY, medium);
-      } else if (pick < local * (PLANT_SHARE + HERBIVORE_SHARE)) {
-        value = cell(HERBIVORE, 14u, medium);
-      } else if (pick < local) {
-        value = cell(CARNIVORE, 28u, medium);
-      }
+  // Tout ce qui vit démarre posé sur le sol (ou sur le fond du lac), groupé en bosquets :
+  // lisible, et les animaux ont à manger.
+  if (y == ground && random01(column / 12, 22u) < GROVE_COVER) {
+    let density = f32(params.organisms) / f32(sx * params.size_z);
+    let pick = random01(column, 23u);
+    // Plafond pour les petits mondes : sinon les plantes prendraient toute la place.
+    let local = min(density / GROVE_COVER, 0.6);
+    if (pick < local * PLANT_SHARE) {
+      value = settler(PLANT, PLANT_INITIAL_ENERGY, medium, column, 150.0);
+    } else if (pick < local * (PLANT_SHARE + HERBIVORE_SHARE)) {
+      value = settler(HERBIVORE, 16u, medium, column, 120.0);
+    } else if (pick < local * (PLANT_SHARE + HERBIVORE_SHARE + OMNIVORE_SHARE)) {
+      value = settler(OMNIVORE, 20u, medium, column, 160.0);
+    } else if (pick < local) {
+      value = settler(CARNIVORE, 28u, medium, column, 200.0);
     }
   }
 

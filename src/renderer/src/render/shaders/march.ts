@@ -1,6 +1,10 @@
 import { d, std } from 'typegpu'
-import { BRICK, BRICK_SHIFT, HAS_AIR, HAS_EARTH, HAS_WATER, traceLayout } from './layout'
+import { OFFSETS } from './bodies'
+import { hitCreature, mayHit, poseOf } from './creature'
+import { BRICK, BRICK_SHIFT, HAS_AIR, HAS_BODY, HAS_EARTH, HAS_WATER, traceLayout } from './layout'
 import { hash } from './noise'
+import { Part, hitRooted } from './plant'
+import { FIRST_ANIMAL, kindOf, mediumOf } from './species'
 
 export const NOTHING = 0
 export const SOIL = 1
@@ -14,7 +18,7 @@ export const Hit = d.struct({
   t: d.f32,
   cell: d.u32,
   voxel: d.vec3i,
-  /** Normale pour l'éclairage. */
+  /** Normale pour l'éclairage (celle d'un animal est calculée avec sa robe). */
   normal: d.vec3f,
   /** Face de la case traversée, pour repartir du bon côté (ombres). */
   face: d.vec3f,
@@ -22,8 +26,16 @@ export const Hit = d.struct({
   waterT: d.f32,
   waterFace: d.vec3f,
   /** Longueur totale parcourue dans l'eau. */
-  waterLength: d.f32
+  waterLength: d.f32,
+  /** Partie d'organisme touchée (voir Part) et position sur la feuille. */
+  part: d.u32,
+  uv: d.vec2f
 })
+
+export const isShown = (kind: number): boolean => {
+  'use gpu'
+  return kind !== 0 && (traceLayout.$.scene.mask & (d.u32(1) << kind)) !== 0
+}
 
 export const cellAt = (p: d.v3i): number => {
   'use gpu'
@@ -38,37 +50,24 @@ export const insideBounds = (p: d.v3i): boolean => {
   )
 }
 
-const organismRadius = (kind: number): number => {
-  'use gpu'
-  switch (kind) {
-    case 1: // plante : déborde de sa case, les voisines se fondent en feuillage
-      return 0.6
-    case 2:
-      return 0.26
-    case 3:
-      return 0.4
-    case 4:
-      return 0.43
-    default: // roche
-      return 0.66
-  }
-}
+/** Distance (en pixels par case) sous laquelle on dessine les détails d'un organisme. */
+const DETAIL_PIXELS = 9
 
-export const organismCenter = (voxel: d.v3i, kind: number): d.v3f => {
+/** À cette distance de l'œil, une case couvre-t-elle assez de pixels pour ses détails ? */
+const isDetailed = (distance: number, voxel: d.v3i): boolean => {
   'use gpu'
-  const center = d.vec3f(voxel) + 0.5
-  if (kind === 1 || kind === 5) {
-    return center
-  }
-  const offset = d.vec3f(hash(voxel), 0.3, hash(voxel + d.vec3i(17, 0, 0))) - 0.5
-  return center + offset * 0.14
+  const scene = traceLayout.$.scene
+  const pixel = (2 * scene.fov.y) / scene.resolution.y
+  // Le seuil varie d'une case à l'autre : le passage se fond au lieu de former une ligne.
+  return distance * pixel * DETAIL_PIXELS < 0.8 + 0.4 * hash(voxel)
 }
 
 /**
  * Parcours exact de la grille (DDA) à deux niveaux : une brique uniforme d'air ou d'eau est
  * franchie d'un coup, sinon on avance case par case. Sert à la vue, aux ombres et aux reflets.
+ * `travelled` : distance déjà parcourue depuis l'œil, pour choisir le niveau de détail.
  */
-export const march = (origin: d.v3f, dir: d.v3f): d.Infer<typeof Hit> => {
+export const march = (origin: d.v3f, dir: d.v3f, travelled: number): d.Infer<typeof Hit> => {
   'use gpu'
   const scene = traceLayout.$.scene
   const hit = Hit()
@@ -92,7 +91,7 @@ export const march = (origin: d.v3f, dir: d.v3f): d.Infer<typeof Hit> => {
   let face = direction * std.step(d.vec3f(tIn), near) * -1
   let t = d.f32(tIn)
   let voxel = std.clamp(d.vec3i(std.floor(origin + dir * (tIn + 0.0005))), d.vec3i(0), bound - 1)
-  const visible = scene.mask | HAS_EARTH
+  const visible = scene.mask | HAS_EARTH | HAS_BODY
   const mixed = d.u32(HAS_WATER | HAS_AIR)
 
   for (let i = 0; i < MAX_STEPS; i++) {
@@ -110,7 +109,7 @@ export const march = (origin: d.v3f, dir: d.v3f): d.Infer<typeof Hit> => {
       corner = b * BRICK
     } else {
       cell = cellAt(voxel)
-      water = ((cell >>> 8) & 3) === 1
+      water = mediumOf(cell) === 1
     }
 
     const exits = (d.vec3f(corner) + forward * d.f32(size) - origin) * inverse
@@ -122,38 +121,64 @@ export const march = (origin: d.v3f, dir: d.v3f): d.Infer<typeof Hit> => {
     }
 
     if (!skip) {
-      const kind = cell & 7
-      if (kind !== 0 && (scene.mask & (d.u32(1) << kind)) !== 0) {
-        // Sphère limitée à la case. On part du point d'entrée pour garder la précision en f32.
-        const start = origin + dir * t
-        const center = organismCenter(voxel, kind)
-        const radius = organismRadius(kind)
-        const oc = start - center
-        const half = std.dot(oc, dir)
-        const disc = half * half - std.dot(oc, oc) + radius * radius
-        if (disc > 0) {
-          const root = std.sqrt(disc)
-          const enter = std.max(-half - root, 0)
-          if (root - half > 0 && t + enter <= tExit) {
-            hit.what = ORGANISM
-            hit.t = t + enter
-            hit.cell = cell
-            hit.voxel = d.vec3i(voxel)
-            hit.normal = std.normalize(start + dir * enter - center)
-            hit.face = std.select(face, hit.normal, enter > 0)
-            if (water) {
-              hit.waterLength += enter
-            }
-            return hit
-          }
-        }
-      } else if (((cell >>> 8) & 3) === 0) {
+      if (mediumOf(cell) === 0) {
+        // Le sol est plein ; racines et débris enfouis sont dessinés sur sa face.
         hit.what = SOIL
         hit.t = t
         hit.cell = cell
         hit.voxel = d.vec3i(voxel)
         hit.normal = d.vec3f(face)
         hit.face = d.vec3f(face)
+        return hit
+      }
+
+      // On part du point d'entrée dans la case pour garder la précision en f32.
+      const start = origin + dir * t
+      let best = tExit - t
+      const kind = kindOf(cell)
+      if (kind < FIRST_ANIMAL && isShown(kind)) {
+        const rooted = hitRooted(voxel, cell, start, dir, best, isDetailed(travelled + t, voxel))
+        if (rooted.t >= 0) {
+          best = rooted.t
+          hit.what = ORGANISM
+          hit.cell = cell
+          hit.voxel = d.vec3i(voxel)
+          hit.normal = d.vec3f(rooted.normal)
+          hit.part = rooted.part
+          hit.uv = d.vec2f(rooted.uv)
+        }
+      }
+
+      if ((brick & HAS_BODY) !== 0) {
+        // Animaux de cette case et des voisines : on garde le plus proche.
+        const index = (voxel.x + (voxel.y + voxel.z * scene.dims.y) * scene.dims.x) * 2
+        for (let word = 0; word < 2; word++) {
+          let list = traceLayout.$.bodies[index + word]
+          while (list !== 0) {
+            const bit = std.countTrailingZeros(list)
+            list = list & (list - 1)
+            const home = voxel + OFFSETS.$[d.u32(word) * 32 + bit]
+            const body = cellAt(home)
+            if (isShown(kindOf(body)) && mayHit(home, body, start, dir)) {
+              const detailed = isDetailed(travelled + t, home)
+              const reached = hitCreature(poseOf(home, body), start, dir, best, detailed)
+              if (reached >= 0) {
+                best = reached
+                hit.what = ORGANISM
+                hit.cell = body
+                hit.voxel = d.vec3i(home)
+                hit.part = std.select(d.u32(Part.FarCreature), d.u32(Part.Creature), detailed)
+              }
+            }
+          }
+        }
+      }
+
+      if (hit.what === ORGANISM) {
+        hit.t = t + best
+        if (water) {
+          hit.waterLength += best
+        }
         return hit
       }
     }

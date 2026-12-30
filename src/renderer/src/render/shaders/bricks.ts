@@ -1,5 +1,5 @@
 import { d, std, tgpu } from 'typegpu'
-import { BRICK, HAS_AIR, HAS_EARTH, HAS_WATER, brickLayout } from './layout'
+import { BRICK, HAS_AIR, HAS_BODY, HAS_EARTH, HAS_WATER, brickLayout } from './layout'
 
 /** Résume chaque bloc de 4³ cellules en un masque : quels types et quels milieux y trouve-t-on ? */
 export const buildBricks = tgpu.computeFn({
@@ -20,7 +20,11 @@ export const buildBricks = tgpu.computeFn({
   for (let z = start.z; z < end.z; z++) {
     for (let y = start.y; y < end.y; y++) {
       for (let x = start.x; x < end.x; x++) {
-        const cell = brickLayout.$.cells[x + (y + z * dims.y) * dims.x]
+        const index = x + (y + z * dims.y) * dims.x
+        const cell = brickLayout.$.cells[index]
+        if ((brickLayout.$.bodies[index * 2] | brickLayout.$.bodies[index * 2 + 1]) !== 0) {
+          content = content | HAS_BODY
+        }
         const kind = cell & 7
         const medium = (cell >>> 8) & 3
         if (kind !== 0) {

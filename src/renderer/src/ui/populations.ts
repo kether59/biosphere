@@ -1,20 +1,20 @@
 import type { Grid } from '../sim/grid'
-import { readGrid } from '../sim/grid'
-import {
-  recommendedStride,
-  sampleCountTypes,
-  type Counts
-} from '../sim/stats'
+import { createCensus } from '../sim/census'
+import { Stage } from '../sim/cell'
+import type { Census, Counts } from '../sim/stats'
 import { createCollapsible } from './collapsible'
 
 const LABELS: { key: keyof Counts; label: string; color: string }[] = [
   { key: 'Plant', label: 'Plantes', color: '#5dca5d' },
   { key: 'Nutrient', label: 'Nutriments', color: '#c4a06a' },
   { key: 'Herbivore', label: 'Herbivores', color: '#6aa8ff' },
+  { key: 'Omnivore', label: 'Omnivores', color: '#ffb347' },
   { key: 'Carnivore', label: 'Carnivores', color: '#ff6b6b' },
-  { key: 'Obstacle', label: 'Obstacles', color: '#9a9a9a' },
   { key: 'Empty', label: 'Vides', color: '#666' }
 ]
+
+/** Types qui ont un âge : on détaille leurs stades de vie sous le total. */
+const AGED: readonly (keyof Counts)[] = ['Herbivore', 'Omnivore', 'Carnivore']
 
 export interface PopulationsPanel {
   refresh: () => void
@@ -32,6 +32,7 @@ export function createPopulationsPanel(
   })
 
   const rows = new Map<keyof Counts, HTMLSpanElement>()
+  const stageRows = new Map<keyof Counts, HTMLDivElement>()
   const table = document.createElement('div')
   table.className = 'pop-table'
 
@@ -48,6 +49,12 @@ export function createPopulationsPanel(
     row.append(name, val)
     table.append(row)
     rows.set(key, val)
+    if (AGED.includes(key)) {
+      const stages = document.createElement('div')
+      stages.className = 'pop-stages'
+      table.append(stages)
+      stageRows.set(key, stages)
+    }
   }
 
   const note = document.createElement('div')
@@ -60,34 +67,36 @@ export function createPopulationsPanel(
 
   body.append(table, living, note)
 
+  const census = createCensus(device, grid)
   let latest: Counts | null = null
   let busy = false
   let timer: number | undefined
 
-  const apply = (counts: Counts, sampled: boolean): void => {
+  const apply = ({ counts, atStage }: Census): void => {
     latest = counts
     for (const { key } of LABELS) {
       const el = rows.get(key)
       if (el) el.textContent = counts[key].toLocaleString('fr-FR')
     }
+    for (const [key, el] of stageRows) {
+      const [young, adult, old] = [Stage.Young, Stage.Adult, Stage.Old].map((stage) =>
+        atStage(key, stage).toLocaleString('fr-FR')
+      )
+      el.textContent = `${young} jeunes · ${adult} adultes · ${old} anciens`
+    }
     const alive =
-      counts.Plant + counts.Nutrient + counts.Herbivore + counts.Carnivore
+      counts.Plant + counts.Herbivore + counts.Omnivore + counts.Carnivore
     living.textContent = `Vivants : ${alive.toLocaleString('fr-FR')}`
-    note.textContent = sampled
-      ? 'Estimation (échantillon) · ~1,5 s'
-      : 'Comptage exact · ~1,5 s'
+    note.textContent = 'Comptage exact · ~1,5 s'
   }
 
   const refresh = (): void => {
     if (busy) return
     busy = true
-    const stride = recommendedStride(grid.volume)
-    readGrid(device, grid)
-      .then((cells) => {
-        apply(sampleCountTypes(cells, stride), stride > 1)
-      })
+    census()
+      .then(apply)
       .catch((err: unknown) => {
-        console.warn('populations: readback failed', err)
+        console.warn('populations: comptage impossible', err)
       })
       .finally(() => {
         busy = false

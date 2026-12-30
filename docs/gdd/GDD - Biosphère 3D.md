@@ -24,10 +24,12 @@ Un simulateur d’écosystème en 3D inspiré du jeu de la vie. Le joueur prépa
 | --- | --- | --- |
 | Vide | transparent | Peut être occupé |
 | Plante | vert | Pousse lentement vers les cases voisines |
-| Nutriment | marron | Reste après une mort, peut être mangé |
-| Végétarien | bleu | Se déplace, mange plantes et nutriments, se reproduit |
-| Carnivore | rouge | Se déplace, mange les végétariens, se reproduit |
-| Obstacle | gris | Immobile et indestructible par la simulation |
+| Nutriment | marron | Reste après une mort, mangé par les omnivores, fertilise puis se décompose |
+| Végétarien | bleu | Se déplace, mange les plantes, fuit les prédateurs, se reproduit |
+| Omnivore | ocre | Mange plantes et nutriments, chasse les jeunes végétariens s’il a faim |
+| Carnivore | rouge | Se déplace, chasse végétariens et omnivores, se reproduit |
+
+Plantes et animaux ont un âge : jeune, adulte, ancien, puis mort. Les règles à jour sont dans le `README.md`.
 
 ## 4. Règles de simulation
 

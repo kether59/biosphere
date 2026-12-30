@@ -8,12 +8,14 @@ A 3D voxel ecosystem simulator inspired by cellular automata and artificial life
 
 - **3D voxel grid** rendered with WebGPU (ray marching / DDA), no Three.js or similar engine
 - **Lighting:** sun and moon following the day/night cycle, cast shadows, ambient occlusion, translucent water with waves and reflections. Render shaders are written in TypeScript with [TypeGPU](https://docs.swmansion.com/TypeGPU/)
-- **Cell types:** empty, plant, nutrient, herbivore, carnivore (passive for now), obstacle
+- **Cell types:** empty, plant, nutrient, herbivore, omnivore, carnivore
+- **Lifelike organisms:** hares, foxes and boars on land, fish in the lake, leafy plants swaying in the wind. Moves are spread between ticks, with walking, turning and feeding motion. One entry per species in `render/shaders/species.ts`
 - **Natural terrain:** continuous relief, a lake with sloping banks and islands
 - **Rooted plants** that spread along the ground and push roots into the top of the soil
-- **Herbivores** with energy, movement, eating, reproduction, and death
+- **Life stages:** young, adult, old, then death, for plants and animals
+- **Food chain:** herbivores flee, omnivores scavenge, carnivores hunt; animals see around them and need a partner to reproduce
 - **Plants as biomass:** eating reduces plant energy; the plant disappears only when fully consumed
-- **Nutrient lifecycle:** uneaten nutrients age and turn into new plants after 10 ticks
+- **Nutrient lifecycle:** dead matter feeds omnivores, fertilises plants, then decays
 - **Orbital camera**, axis cut planes, and per-type visibility filters
 - **Playback:** play / pause / step, adjustable tick rate
 - Standalone **Electron** app (WebGPU via Chromium)
@@ -58,7 +60,7 @@ Other scripts:
 | Mouse drag | Orbit camera |
 | Scroll | Zoom |
 | Cut X / Y / Z sliders | Slice the cube along each axis |
-| Type checkboxes | Show / hide plants, nutrients, herbivores, carnivores, obstacles |
+| Type checkboxes | Show / hide plants, nutrients, herbivores, carnivores, omnivores |
 | Qualité | Render resolution: fast (0.5×), normal (1×), fine (1.5×) |
 | **Play / Pause** | Start or stop the simulation |
 | **Step** | Advance one tick |
@@ -72,11 +74,11 @@ Other scripts:
 | Type | Colour | Behaviour |
 |------|--------|-----------|
 | Empty | transparent | Can be occupied |
-| Plant | green | Grows into empty neighbours; has biomass energy depleted by grazing |
-| Nutrient | brown | Left after death; if uneaten for 10 ticks → becomes a plant |
-| Herbivore | blue | Moves, eats plants/nutrients, reproduces, dies when energy hits 0 |
-| Carnivore | red | Present in the world; rules not implemented yet |
-| Obstacle | grey | Static; blocks growth and movement |
+| Plant | green | Grows, seeds, ages; its biomass is depleted by grazing and regrows in daylight |
+| Nutrient | brown | Dead matter: eaten by omnivores, fertilises neighbours, then decays and may germinate |
+| Herbivore | blue | Eats plants, flees hunters |
+| Omnivore | ochre | Eats plants and nutrients; hunts young herbivores when hungry |
+| Carnivore | red | Hunts herbivores and omnivores |
 
 ## Simulation rules (current)
 
@@ -88,46 +90,47 @@ One **tick** updates the whole grid. Every cell also has a medium: soil, water o
 - Animals walk on the ground surface (climbing one step up or down) or swim in water.
 - Anything left without support in the air falls.
 
+- An animal stays in the medium it was born in: land and lake each have their own food chain.
+
+### Life stages
+
+Plants and animals have an age. They are **young** for the first 18% of their lifespan, then **adult**, then **old** from 75%. Past its lifespan, an organism has a 2% chance of dying each tick, so a generation does not vanish at once.
+
+| | Lifespan (ticks) | Young | Old |
+|---|---|---|---|
+| Plant | 1200 | does not seed | biomass no longer regrows |
+| Herbivore | 700 | slower, easier to catch, no offspring | same |
+| Omnivore | 900 | slower, hunts less well, no offspring | same |
+| Carnivore | 1200 | slower, hunts less well, no offspring | same |
+
 ### Plants
 
-- A stem needs ground or another stem below it; it spreads sideways along the slope (0.6% chance per tick and per side by default).
+- A stem needs ground or another stem below it; an adult plant spreads sideways along the slope, unless three stems already compete for the light there.
+- Seeds carried by the wind also sprout on bare ground, far from any plant.
 - Stems are limited in height ("Hauteur max", 8 cells). Water plants stay under water.
 - Roots grow down from a plant, up to "Racines" cells deep (3 by default, 0 = surface only). They cannot be eaten and let the plant regrow, but wither once the plant above is gone.
-- A stem cut at its base turns into nutrients.
-- New plants start with biomass energy **10**.
-- When a herbivore eats a plant, the plant loses **2** energy per bite; the herbivore gains **4**.
-- Multiple herbivores can bite the same plant in one tick.
-- At energy 0 the plant disappears (cell becomes empty).
+- A stem that dies of age or is cut at its base turns into nutrients.
 
-### Herbivores
+### Animals
 
-| Parameter | Value |
-|-----------|--------|
-| Energy at birth | 10 |
-| Max energy | 31 |
-| Cost | −1 every 4 ticks |
-| Gain from plant (per bite) | +4 |
-| Gain from nutrient | +3 |
-| Reproduction threshold | 20 |
+Each animal, every tick, does the first of these that applies:
 
-- Prefer eating if food is within reach (same step, one up or one down); otherwise move to a random empty neighbour.
-- At energy ≥ 20 with an empty neighbour: split energy with offspring.
-- At energy 0: become a nutrient; neighbouring empty cells may also receive nutrients.
+1. **Flee** a hunter within 3 cells, if it notices it (60%).
+2. **Eat** what is within reach, only when hungry enough not to waste the meal. A full carnivore ignores its prey. An attack succeeds 50% of the time: more on young or old prey, less for a young or old hunter or against an adult omnivore.
+3. **Reproduce**: adult, enough energy, a partner in range, and not too many of its kind in sight. Energy is split with the offspring.
+4. **Move** towards food or a partner in sight (8 cells for herbivores, 16 for hunters), keep heading straight if there is none, or rest when full.
+
+Metabolism costs 1 energy every 9 ticks. At energy 0, or of old age, an animal dies and leaves nutrients. Half of the prey caught leave a carcass.
 
 ### Nutrients
 
-- Created on herbivore death (and at world init).
-- Consumed in one bite (+3 energy to the herbivore).
-- If not eaten for **10 ticks**, become a new plant (biomass 10).
+- Eaten by omnivores only.
+- Plants spread four times faster next to one.
+- After 60 ticks they are gone; one in five germinates into a new plant.
 
 ### Ecology feedback
 
-Overpopulation → overgrazing → plants depleted → herbivores starve → nutrients → plants regrow → cycle can restart.
-
-### Carnivores
-
-- Eat a herbivore within reach (one prey feeds a single hunter), otherwise wander; reproduce at energy ≥ 26.
-- Below energy 8 with no prey, they turn into herbivores.
+Overpopulation → overgrazing → starvation → nutrients → plants regrow. Hunters lag behind their prey, which gives the classic predator–prey waves.
 
 ## Tech stack
 
@@ -156,13 +159,15 @@ src/
       shaders/   Render shaders (TypeGPU): bricks, trace, shading, post
     ui/          Controls, panel, playback
     main.ts      Entry point
-  shaders/       WGSL (init, tick)
+  shaders/       WGSL (init, tick, count)
 docs/gdd/        Game design document (French)
 ```
 
 - Grid: `N³` storage buffer, one `u32` per cell  
   - bits 0–2: type  
-  - bits 3–7: energy (or nutrient age)  
+  - bits 3–7: energy (plant biomass, nutrient freshness)  
+  - bits 8–9: medium; 10–11: life stage; 12–22: age in ticks  
+  - bits 23–31: facing, last action and previous heading, for the renderer (see `sim/cell.ts`)  
 - Index: `x + y*N + z*N*N`
 
 ## Roadmap
@@ -177,9 +182,9 @@ docs/gdd/        Game design document (French)
 | M5 | UI, graphs, save/load | Reloaded world matches exactly |
 | M6 | Optimisation & packaging | Measured targets, installers |
 
-**In progress:** M2 complete; M3 largely implemented (herbivores + nutrient→plant). Carnivores still passive.
+**In progress:** M4 (carnivores and omnivores) implemented.
 
-Later ideas (open): long-range food sensing, heritable mutations, Margolus neighbourhood for conflict-free movement, chunked inactive regions, larger grids (up to ~1000³ experimental).
+Later ideas (open): heritable mutations, Margolus neighbourhood for conflict-free movement, chunked inactive regions, larger grids (up to ~1000³ experimental).
 
 ## Performance targets (aspirational)
 
@@ -192,7 +197,7 @@ Later ideas (open): long-range food sensing, heritable mutations, Margolus neigh
 ## Design notes
 
 - Each compute invocation writes only its own cell → no write conflicts.
-- A tick is three passes: carnivores then herbivores record an intent, then every cell resolves its next state. One winner per destination cell, so no animal is lost or duplicated.
+- A tick is four passes: carnivores, omnivores then herbivores record an intent, then every cell resolves its next state. One winner per destination cell, so no animal is lost or duplicated.
 - Movement and reproduction are pure functions of the current state so empty cells can accept incoming animals deterministically.
 - Simulation and rendering run at independent rates.
 - Full design document (French): [`docs/gdd/GDD - Biosphère 3D.md`](docs/gdd/GDD%20-%20Biosphère%203D.md)

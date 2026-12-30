@@ -4,9 +4,12 @@ import type { Filter } from '../ui/panel'
 import { DEFAULT_RULES, type Rules } from '../sim/rules'
 import { basis, tanHalfFov, type Orbit } from './camera'
 import { lightingAt } from './lighting'
+import { createPacing } from './pacing'
+import { listBodies } from './shaders/bodies'
 import { buildBricks } from './shaders/bricks'
-import { BRICK, Scene, brickLayout, traceLayout } from './shaders/layout'
+import { BRICK, Scene, bodyLayout, brickLayout, traceLayout } from './shaders/layout'
 import { postFragment, postLayout } from './shaders/post'
+import { Look, SPECIES } from './shaders/species'
 import { traceFragment } from './shaders/trace'
 
 export type DrawFn = (
@@ -24,7 +27,7 @@ setGlobalJITPreference('disabled')
 const HDR_FORMAT = 'rgba16float'
 /** À l'arrêt, on moyenne ce nombre d'images : contours lisses et ombres douces. */
 const MAX_SAMPLES = 24
-/** Durée d'animation (eau, soleil) après un tick : couvre l'écart entre ticks à 1 tick/s. */
+/** Durée d'animation (eau, soleil, organismes) après un tick : couvre l'écart entre ticks à 1 tick/s. */
 const ANIMATION_MS = 1200
 const SUN_RADIUS = 0.018
 
@@ -51,10 +54,19 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, gri
   const bricks = root
     .createBuffer(d.arrayOf(d.u32, brickDims[0] * brickDims[1] * brickDims[2]))
     .$usage('storage')
+  // Deux mots de 32 bits par case : quels animaux voisins peuvent la toucher.
+  const bodies = root.createBuffer(d.arrayOf(d.u32, grid.volume * 2)).$usage('storage')
+  const bodyBits = root
+    .createBuffer(d.arrayOf(d.atomic(d.u32), grid.volume * 2), root.unwrap(bodies))
+    .$usage('storage')
+  const species = root.createBuffer(d.arrayOf(Look, SPECIES.length), SPECIES).$usage('uniform')
   const linear = root.createSampler({ magFilter: 'linear', minFilter: 'linear' })
 
+  const bodyPipeline = root
+    .createComputePipeline({ compute: listBodies })
+    .with(root.createBindGroup(bodyLayout, { scene, cells: grid.buffer, bodies: bodyBits }))
   const brickPipeline = root.createComputePipeline({ compute: buildBricks }).with(
-    root.createBindGroup(brickLayout, { scene, cells: grid.buffer, bricks })
+    root.createBindGroup(brickLayout, { scene, cells: grid.buffer, bodies, bricks })
   )
   const tracePipeline = root
     .createRenderPipeline({
@@ -69,7 +81,7 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, gri
         }
       }
     })
-    .with(root.createBindGroup(traceLayout, { scene, cells: grid.buffer, bricks }))
+    .with(root.createBindGroup(traceLayout, { scene, cells: grid.buffer, bricks, bodies, species }))
   const postPipeline = root.createRenderPipeline({
     vertex: common.fullScreenTriangle,
     fragment: postFragment
@@ -91,7 +103,8 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, gri
   let shownTick: number | undefined
   let animateUntil = 0
   let previousTime = 0
-  let waterTime = 0
+  let sceneTime = 0
+  const pacing = createPacing()
 
   /** Ajuste le canvas et la cible HDR ; renvoie la cible à utiliser. */
   const resize = (scale: number) => {
@@ -128,7 +141,7 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, gri
       // Le soleil glisse vers le tick courant au lieu de sauter.
       shownTick += (tick - shownTick) * (1 - Math.exp(-elapsed * 6))
     }
-    if (animating) waterTime += elapsed
+    if (animating) sceneTime += elapsed
 
     const rebuild = changed
     if (changed || animating) samples = 0
@@ -153,13 +166,19 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, gri
       jitter: [jitter(2), jitter(3)],
       sunJitter: [radius * Math.cos(angle), radius * Math.sin(angle)],
       mask: filter.mask,
-      time: waterTime
+      time: sceneTime,
+      progress: pacing.progress(now),
+      tick
     })
     smoothing.write(samples < 4 ? 1 : 0)
 
     const encoder = root.createCommandEncoder()
     if (rebuild) {
-      // La grille a pu changer : on refait le résumé en briques (groupes de 4³ briques).
+      // La grille a pu changer : on relève les animaux, puis on refait le résumé en briques.
+      bodies.clear(encoder)
+      bodyPipeline
+        .with(encoder)
+        .dispatchWorkgroups(Math.ceil(x / 4), Math.ceil(y / 4), Math.ceil(z / 4))
       const [bx, by, bz] = brickDims.map((n) => Math.ceil(n / 4))
       brickPipeline.with(encoder).dispatchWorkgroups(bx, by, bz)
     }
@@ -189,7 +208,11 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, gri
   }
 
   return (orbit, filter, tick = 0, rules = DEFAULT_RULES, scale = 1) => {
-    if (latest && latest[2] !== tick) animateUntil = performance.now() + ANIMATION_MS
+    if (latest && latest[2] !== tick) {
+      const now = performance.now()
+      animateUntil = now + ANIMATION_MS
+      pacing.tick(now)
+    }
     latest = [orbit, filter, tick, rules, scale]
     changed = true
     schedule()
