@@ -9,7 +9,7 @@ export interface Filter {
   tribes: boolean
 }
 
-const TYPES = ['Plantes', 'Nutriments', 'Végétariens', 'Carnivores', 'Omnivores', 'Fouisseurs']
+const TYPES = ['Plantes', 'Nutriments', 'Herbivores', 'Carnivores', 'Omnivores', 'Fouisseurs']
 
 export function createPanel(
   dims: { x: number; y: number; z: number },
@@ -19,16 +19,17 @@ export function createPanel(
   const panel = document.querySelector<HTMLDivElement>('#panel')!
   const body = createCollapsible(panel, 'Vue', { id: 'view', defaultOpen: false })
 
-  const addInput = (label: string, input: HTMLInputElement): void => {
+  const addInput = (label: string, input: HTMLInputElement, parent = body): void => {
     const row = document.createElement('label')
     row.append(input, ` ${label}`)
-    body.append(row)
+    parent.append(row)
   }
 
+  const cuts = createCollapsible(body, 'Couper le terrain', { id: 'view.cut', defaultOpen: false })
   ;[
-    { label: 'Coupe X', max: dims.x },
-    { label: 'Coupe Y', max: dims.y },
-    { label: 'Coupe Z', max: dims.z }
+    { label: 'Largeur', max: dims.x },
+    { label: 'Hauteur', max: dims.y },
+    { label: 'Profondeur', max: dims.z }
   ].forEach(({ label, max }, axis) => {
     const input = document.createElement('input')
     input.type = 'range'
@@ -39,7 +40,7 @@ export function createPanel(
       filter.cut[axis] = input.valueAsNumber
       onChange(filter)
     })
-    addInput(label, input)
+    addInput(label, input, cuts)
   })
 
   TYPES.forEach((label, i) => {

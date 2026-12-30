@@ -1,8 +1,6 @@
-import type { CameraMode } from '../render/cameraRig'
-
 /** Modes de jeu. Déterminent le HUD, les règles éditables, la caméra et la présence du jardinier. */
 
-export type GameMode = 'campaign' | 'sandbox' | 'terrarium' | 'chill'
+export type GameMode = 'campaign' | 'sandbox' | 'terrarium'
 
 export interface ModeInfo {
   id: GameMode
@@ -12,15 +10,15 @@ export interface ModeInfo {
   blurb: string
   /** Le joueur peut intervenir (semer, placer, etc.). */
   gardener: boolean
-  /** Les curseurs de règles sont accessibles ; sinon le panneau est en lecture seule. */
+  /** Les curseurs de règles sont accessibles ; sinon il n'y a pas de panneau Règles. */
   editableRules: boolean
   /** Quêtes + score actifs. */
   quests: boolean
   /** Budget de pouvoir de départ (illimité en bac à sable). */
   powerBudget: number | 'unlimited'
-  /** Caméra au lancement du mode. */
-  camera: CameraMode
-  /** Ne montre au départ que l'état et le panneau Caméra (H affiche le reste). */
+  /** Caméra automatique au lancement du mode (elle reste débrayable). */
+  autoCamera: boolean
+  /** Ne montre au départ que l'état et le panneau Caméra (H ou le bouton affiche le reste). */
   minimalHud: boolean
   /** Lance la simulation dès l'entrée dans le mode, à cette vitesse (ticks/s). */
   autoplay: number | null
@@ -30,48 +28,36 @@ export const MODES: Record<GameMode, ModeInfo> = {
   campaign: {
     id: 'campaign',
     title: 'Nouvelle partie',
-    blurb: 'Jardinier avec quêtes et score. Règles stables.',
+    blurb: 'Une quête à réussir, avec un pouvoir limité pour semer et ajouter des animaux.',
     gardener: true,
     editableRules: false,
     quests: true,
     powerBudget: 20,
-    camera: 'orbit',
+    autoCamera: false,
     minimalHud: false,
     autoplay: null
   },
   sandbox: {
     id: 'sandbox',
     title: 'Bac à sable',
-    blurb: 'Tous les réglages, interventions libres, pas de pression.',
+    blurb: 'Tous les outils sans limite, et les règles du monde à régler.',
     gardener: true,
     editableRules: true,
     quests: false,
     powerBudget: 'unlimited',
-    camera: 'orbit',
+    autoCamera: false,
     minimalHud: false,
     autoplay: null
   },
   terrarium: {
     id: 'terrarium',
     title: 'Terrarium',
-    blurb: 'Vivarium autonome : observer, sans quête ni outils.',
+    blurb: 'Regarder vivre le monde, sans quête ni outils. La caméra se balade toute seule, ou tu la prends en main.',
     gardener: false,
     editableRules: false,
     quests: false,
     powerBudget: 0,
-    camera: 'orbit',
-    minimalHud: false,
-    autoplay: null
-  },
-  chill: {
-    id: 'chill',
-    title: 'Chill',
-    blurb: 'Se laisser porter : la caméra se balade et suit les animaux toute seule.',
-    gardener: false,
-    editableRules: false,
-    quests: false,
-    powerBudget: 0,
-    camera: 'tour',
+    autoCamera: true,
     minimalHud: true,
     autoplay: 5
   }

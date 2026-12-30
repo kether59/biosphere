@@ -9,6 +9,8 @@ export interface Power {
   remaining: () => number
   /** Débite `cost` points ; false, sans rien débiter, si le mode ou le budget l'interdit. */
   spend: (cost: number) => boolean
+  /** Rend les points d'une action qui n'a finalement rien fait. */
+  refund: (cost: number) => void
   /** Rend le budget de départ (nouveau monde). */
   reset: () => void
 }
@@ -22,6 +24,10 @@ export function createPower({ gardener, powerBudget }: ModeInfo): Power {
       if (!gardener || !(cost >= 0) || cost > remaining) return false
       remaining -= cost
       return true
+    },
+    refund(cost) {
+      // Un nouveau monde a pu rendre tout le budget entre-temps.
+      remaining = Math.min(budget, remaining + cost)
     },
     reset() {
       remaining = budget

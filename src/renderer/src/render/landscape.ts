@@ -22,15 +22,23 @@ export function createLandscape(dims: GridDims, { heights, waterLevel }: Terrain
 const isInside = ({ x, z }: GridDims, p: Vec3): boolean =>
   p[0] >= 0 && p[2] >= 0 && p[0] < x && p[2] < z
 
+/** Premier point du sol sur un rayon ; `cut` : au-delà, le terrarium est coupé et invisible. */
+export function groundHit(land: Landscape, eye: Vec3, ray: Vec3, cut?: Vec3): Vec3 | null {
+  const { x, y, z } = land.dims
+  const reach = Math.hypot(eye[0] - x / 2, eye[1] - y / 2, eye[2] - z / 2) + Math.hypot(x, y, z)
+  const limit = cut ?? [x, y, z]
+  for (let t = 0; t < reach; t += 0.25) {
+    const p: Vec3 = [eye[0] + ray[0] * t, eye[1] + ray[1] * t, eye[2] + ray[2] * t]
+    if (p.some((value, i) => value < 0 || value >= limit[i])) continue
+    if (p[1] <= land.ground(p[0], p[2])) return p
+  }
+  return null
+}
+
 /** Point du paysage au centre de la vue ; à défaut, le point visé par l'orbite. */
 export function lookedAt(land: Landscape, orbit: Orbit): Vec3 {
   const { eye, forward } = basis(orbit)
-  const reach = orbit.distance + 2 * Math.max(land.dims.x, land.dims.y, land.dims.z)
-  for (let t = 0; t < reach; t++) {
-    const p: Vec3 = [eye[0] + forward[0] * t, eye[1] + forward[1] * t, eye[2] + forward[2] * t]
-    if (isInside(land.dims, p) && p[1] >= 0 && p[1] <= land.ground(p[0], p[2])) return p
-  }
-  return orbit.target
+  return groundHit(land, eye, forward) ?? orbit.target
 }
 
 const MAX_CLEAR_PITCH = 1.35

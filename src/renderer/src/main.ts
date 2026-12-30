@@ -4,6 +4,7 @@ import { countTypes } from './sim/stats'
 import { initGpu, maxStorageCells } from './gpu/device'
 import { createCameraRig } from './render/cameraRig'
 import { createLandscape } from './render/landscape'
+import { createDirector } from './render/director'
 import { createTracker } from './render/tracker'
 import { createActorScan } from './sim/actors'
 import { createCameraPanel } from './ui/cameraPanel'
@@ -16,7 +17,9 @@ import { createWorldPanel } from './ui/worldPanel'
 import { createQuality } from './ui/quality'
 import { createRulesPanel } from './ui/rulesPanel'
 import { createPopulationsPanel } from './ui/populations'
+import { createGarden } from './sim/garden'
 import { createSimulation } from './sim/simulation'
+import { createToolbar, type Toolbar } from './ui/toolbar'
 import { createPlayback } from './ui/playback'
 import { showStartMenu } from './ui/menu'
 import { MODES, saveMode, savedMode, type GameMode } from './game/mode'
@@ -62,9 +65,11 @@ async function start(): Promise<void> {
   const world = randomWorld()
   const grid = createGrid(device, dims, world)
   const renderer = createRenderer(device, canvas, grid)
-  const landscape = createLandscape(dims, grid.terrain)
+  let landscape = createLandscape(dims, grid.terrain)
   const tracker = createTracker(landscape)
   const rig = createCameraRig(dims, landscape, tracker)
+  const director = createDirector(rig, tracker)
+  let toolbar: Toolbar | null = null
   let rules: Rules = { ...DEFAULT_RULES }
   let tick = 0
   let mode: GameMode | null = null
@@ -87,7 +92,19 @@ async function start(): Promise<void> {
     if (e.code !== 'KeyH') return
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
     if (document.body.classList.contains('menu-open')) return
-    document.body.classList.toggle('hud-hidden')
+    showHud(document.body.classList.contains('hud-hidden'))
+  })
+  const hudButton = document.querySelector<HTMLButtonElement>('#hud-button')!
+  const showHud = (visible: boolean): void => {
+    document.body.classList.toggle('hud-hidden', !visible)
+    hudButton.textContent = visible ? 'Masquer les panneaux (H)' : 'Afficher les panneaux (H)'
+    // Un outil qu'on ne voit plus ne doit pas rester actif.
+    if (!visible) toolbar?.drop()
+  }
+  hudButton.addEventListener('click', () => {
+    showHud(document.body.classList.contains('hud-hidden'))
+    // Sinon la barre d'espace appuierait de nouveau sur le bouton.
+    hudButton.blur()
   })
 
   filter = createPanel(grid.dims, () => redraw())
@@ -148,7 +165,9 @@ async function start(): Promise<void> {
         scannedAt = now
         observe().catch((error: unknown) => console.warn('caméra : relevé impossible', error))
       }
+      if (director.update(dt)) refreshCamera()
       const moved = rig.update(dt)
+      if (moved) toolbar?.track()
       if (rig.underground !== buried) {
         buried = rig.underground
         redraw()
@@ -161,7 +180,8 @@ async function start(): Promise<void> {
     return (terrain) => {
       world++
       scannedTick = -1
-      rig.setLandscape(createLandscape(dims, terrain))
+      landscape = createLandscape(dims, terrain)
+      rig.setLandscape(landscape)
       refreshCamera()
     }
   }
@@ -173,16 +193,14 @@ async function start(): Promise<void> {
     const info = MODES[selected]
     document.body.classList.remove('menu-open')
     document.body.classList.toggle('minimal-hud', info.minimalHud)
-    document.body.classList.toggle('hud-hidden', info.minimalHud)
+    showHud(!info.minimalHud)
 
-    rig.spin = info.minimalHud
-    rig.setMode(info.camera)
-    refreshCamera = createCameraPanel(rig, tracker, info.minimalHud)
+    director.setAuto(info.autoCamera)
+    refreshCamera = createCameraPanel(rig, director, tracker, info.autoCamera)
 
-    // Les futurs outils du jardinier passeront par `power.spend`.
     const power = createPower(info)
     let quest = newQuest()
-    const showQuest = info.quests ? createQuestPanel(power) : null
+    const showQuest = info.quests ? createQuestPanel() : null
     showQuest?.(quest)
 
     pops = createPopulationsPanel(
@@ -197,11 +215,29 @@ async function start(): Promise<void> {
       }
     )
 
-    createRulesPanel((next) => {
-      rules = next
-      sim.setRules(next)
-      redraw()
-    }, info.editableRules)
+    if (info.gardener) {
+      const garden = createGarden(device, grid)
+      toolbar = createToolbar({
+        canvas,
+        power,
+        landscape: () => landscape,
+        orbit: () => rig.orbit,
+        cut: () => filter.cut,
+        use: (tool, at) => {
+          const placing = garden(tool, at, rules)
+          redraw()
+          return placing.finally(() => pops?.refresh())
+        }
+      })
+    }
+
+    if (info.editableRules) {
+      createRulesPanel((next) => {
+        rules = next
+        sim.setRules(next)
+        redraw()
+      })
+    }
 
     createWorldPanel(
       world,
@@ -211,6 +247,7 @@ async function start(): Promise<void> {
         sim.reset(next.seed)
         tick = 0
         power.reset()
+        toolbar?.refresh()
         quest = newQuest()
         showQuest?.(quest)
         pops?.refresh()
