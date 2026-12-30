@@ -4,7 +4,7 @@ import { hitCreature, mayHit, poseOf } from './creature'
 import { BRICK, BRICK_SHIFT, HAS_AIR, HAS_BODY, HAS_EARTH, HAS_WATER, traceLayout } from './layout'
 import { hash } from './noise'
 import { Part, hitRooted } from './plant'
-import { FIRST_ANIMAL, kindOf, mediumOf } from './species'
+import { FIRST_ANIMAL, energyOf, kindOf, mediumOf } from './species'
 
 export const NOTHING = 0
 export const SOIL = 1
@@ -29,7 +29,10 @@ export const Hit = d.struct({
   waterLength: d.f32,
   /** Partie d'organisme touchée (voir Part) et position sur la feuille. */
   part: d.u32,
-  uv: d.vec2f
+  uv: d.vec2f,
+  /** Longueurs parcourues dans la terre translucide et dans les galeries. */
+  earthLength: d.f32,
+  tunnelLength: d.f32
 })
 
 export const isShown = (kind: number): boolean => {
@@ -48,6 +51,23 @@ export const insideBounds = (p: d.v3i): boolean => {
   return (
     std.all(std.ge(p, d.vec3i(0))) && std.all(std.lt(p, d.vec3i(traceLayout.$.scene.cut)))
   )
+}
+
+/**
+ * Terre évidée : une galerie, ou la case où se tient un fouisseur. Juste sous la surface, une
+ * galerie garde son toit ; seul l'animal y ouvre un trou en passant.
+ */
+export const isHollow = (p: d.v3i, cell: number): boolean => {
+  'use gpu'
+  const kind = kindOf(cell)
+  if (mediumOf(cell) !== 0 || (kind !== 0 && kind < FIRST_ANIMAL)) {
+    return false
+  }
+  if (kind !== 0) {
+    return true
+  }
+  const above = p + d.vec3i(0, 1, 0)
+  return energyOf(cell) > 0 && above.y < traceLayout.$.scene.dims.y && mediumOf(cellAt(above)) === 0
 }
 
 /** Distance (en pixels par case) sous laquelle on dessine les détails d'un organisme. */
@@ -121,7 +141,11 @@ export const march = (origin: d.v3f, dir: d.v3f, travelled: number): d.Infer<typ
     }
 
     if (!skip) {
-      if (mediumOf(cell) === 0) {
+      const earth = mediumOf(cell) === 0
+      const hollow = earth && isHollow(voxel, cell)
+      // En vue souterraine, seules les cases occupées (racines, débris) arrêtent le regard.
+      const glassy = earth && scene.xray === 1 && kindOf(cell) === 0
+      if (earth && !hollow && !glassy) {
         // Le sol est plein ; racines et débris enfouis sont dessinés sur sa face.
         hit.what = SOIL
         hit.t = t
@@ -136,7 +160,7 @@ export const march = (origin: d.v3f, dir: d.v3f, travelled: number): d.Infer<typ
       const start = origin + dir * t
       let best = tExit - t
       const kind = kindOf(cell)
-      if (kind < FIRST_ANIMAL && isShown(kind)) {
+      if (!earth && kind < FIRST_ANIMAL && isShown(kind)) {
         const rooted = hitRooted(voxel, cell, start, dir, best, isDetailed(travelled + t, voxel))
         if (rooted.t >= 0) {
           best = rooted.t
@@ -180,6 +204,11 @@ export const march = (origin: d.v3f, dir: d.v3f, travelled: number): d.Infer<typ
           hit.waterLength += best
         }
         return hit
+      }
+      if (hollow) {
+        hit.tunnelLength += tExit - t
+      } else if (glassy) {
+        hit.earthLength += tExit - t
       }
     }
 

@@ -81,7 +81,7 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, gri
         }
       }
     })
-    .with(root.createBindGroup(traceLayout, { scene, cells: grid.buffer, bricks, bodies, species }))
+    .with(root.createBindGroup(traceLayout, { scene, cells: grid.buffer, bricks, bodies, species, genes: grid.genes }))
   const postPipeline = root.createRenderPipeline({
     vertex: common.fullScreenTriangle,
     fragment: postFragment
@@ -168,7 +168,9 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, gri
       mask: filter.mask,
       time: sceneTime,
       progress: pacing.progress(now),
-      tick
+      tick,
+      xray: filter.xray ? 1 : 0,
+      tribes: filter.tribes ? 1 : 0
     })
     smoothing.write(samples < 4 ? 1 : 0)
 

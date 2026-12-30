@@ -3,7 +3,7 @@ import type { Grid } from './grid'
 import { HISTOGRAM_LENGTH, censusFrom, type Census } from './stats'
 
 /**
- * Compte les populations sur le GPU et ne relit que 128 octets, au lieu de rapatrier
+ * Compte les populations sur le GPU et ne relit que quelques kilo-octets, au lieu de rapatrier
  * toute la grille. Un seul comptage à la fois : attendre la promesse avant de rappeler.
  */
 export function createCensus(device: GPUDevice, grid: Grid): () => Promise<Census> {
@@ -29,7 +29,7 @@ export function createCensus(device: GPUDevice, grid: Grid): () => Promise<Censu
   })
   const bindGroup = device.createBindGroup({
     layout: pipeline.getBindGroupLayout(0),
-    entries: [grid.buffer, totals, dims].map((buffer, binding) => ({
+    entries: [grid.buffer, totals, dims, grid.genes].map((buffer, binding) => ({
       binding,
       resource: { buffer }
     }))

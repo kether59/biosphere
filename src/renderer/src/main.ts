@@ -1,5 +1,5 @@
 import { createRenderer } from './render/renderer'
-import { createGrid, readGrid } from './sim/grid'
+import { createGrid, randomWorld, readGrid } from './sim/grid'
 import { countTypes } from './sim/stats'
 import { initGpu, maxStorageCells } from './gpu/device'
 import { initialOrbit } from './render/camera'
@@ -48,7 +48,8 @@ async function start(): Promise<void> {
 
   const maxCells = maxStorageCells(maxStorageBufferBindingSize)
   const dims = terrariumDims(maxCells)
-  const grid = createGrid(device, dims, 1234)
+  const world = randomWorld()
+  const grid = createGrid(device, dims, world)
   const requestDraw = createRenderer(device, canvas, grid)
   let orbit = initialOrbit(grid.dims)
   let rules: Rules = { ...DEFAULT_RULES }
@@ -86,7 +87,7 @@ async function start(): Promise<void> {
     console.table(countTypes(await readGrid(device, grid)))
   }
 
-  const sim = createSimulation(device, grid, 1234)
+  const sim = createSimulation(device, grid, world.seed)
 
   const showStatus = (): void => {
     const phase = tick % Math.max(rules.dayLength, 1)
@@ -116,10 +117,11 @@ async function start(): Promise<void> {
     }
 
     createWorldPanel(
+      world,
       () => tick > 0,
-      (organisms) => {
-        grid.generate(organisms)
-        sim.reset()
+      (next) => {
+        grid.generate(next)
+        sim.reset(next.seed)
         tick = 0
         pops?.refresh()
         showStatus()

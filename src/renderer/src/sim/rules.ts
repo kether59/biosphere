@@ -51,6 +51,23 @@ export interface Rules {
   huntSuccess: number
   /** Au-delà de ce nombre de congénères en vue, plus de reproduction. */
   hunterCrowd: number
+  // --- Fouisseurs ---
+  gainRoot: number
+  burrReproThreshold: number
+  /** Au-delà de ce nombre de congénères en vue, plus de reproduction. */
+  burrCrowd: number
+  burrLifespan: number
+  /** Profondeur maximale des galeries, en cases. */
+  digDepth: number
+  /** Durée approximative d'une galerie abandonnée, en ticks. */
+  tunnelTicks: number
+  // --- Vie en groupe et évolution ---
+  /** Force de l'instinct de groupe (%) : 0 = chacun pour soi. */
+  herding: number
+  /** Points de réussite (%) gagnés par compagnon de chasse proche (3 au plus). */
+  packBonus: number
+  /** Chance (%) que chaque caractère d'un petit diffère de celui de ses parents. */
+  mutationPercent: number
   // --- Terrarium ---
   /** Proba de chute par tick, sur 1000 (gravité faible type terrarium). */
   gravityChance: number
@@ -91,6 +108,15 @@ export const DEFAULT_RULES: Rules = {
   carnLifespan: 1200,
   huntSuccess: 50,
   hunterCrowd: 3,
+  gainRoot: 5,
+  burrReproThreshold: 24,
+  burrCrowd: 3,
+  burrLifespan: 800,
+  digDepth: 6,
+  tunnelTicks: 250,
+  herding: 60,
+  packBonus: 4,
+  mutationPercent: 25,
   gravityChance: 120,
   dayLength: 400,
   dayPercent: 60,
@@ -127,6 +153,15 @@ export const RULE_FIELDS: readonly [keyof Rules, string][] = [
   ['carnLifespan', 'carn_lifespan'],
   ['huntSuccess', 'hunt_success'],
   ['hunterCrowd', 'hunter_crowd'],
+  ['gainRoot', 'gain_root'],
+  ['burrReproThreshold', 'burr_repro'],
+  ['burrCrowd', 'burr_crowd'],
+  ['burrLifespan', 'burr_lifespan'],
+  ['digDepth', 'dig_depth'],
+  ['tunnelTicks', 'tunnel_ticks'],
+  ['herding', 'herding'],
+  ['packBonus', 'pack_bonus'],
+  ['mutationPercent', 'mutation'],
   ['gravityChance', 'gravity_chance'],
   ['dayLength', 'day_length'],
   ['dayPercent', 'day_percent'],

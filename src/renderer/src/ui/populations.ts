@@ -1,7 +1,8 @@
 import type { Grid } from '../sim/grid'
 import { createCensus } from '../sim/census'
 import { Stage } from '../sim/cell'
-import type { Census, Counts } from '../sim/stats'
+import { GROUP_SIZE, type AnimalName, type Census, type Counts } from '../sim/stats'
+import { TRAITS, type Trait } from '../sim/genes'
 import { createCollapsible } from './collapsible'
 
 const LABELS: { key: keyof Counts; label: string; color: string }[] = [
@@ -10,11 +11,19 @@ const LABELS: { key: keyof Counts; label: string; color: string }[] = [
   { key: 'Herbivore', label: 'Herbivores', color: '#6aa8ff' },
   { key: 'Omnivore', label: 'Omnivores', color: '#ffb347' },
   { key: 'Carnivore', label: 'Carnivores', color: '#ff6b6b' },
+  { key: 'Burrower', label: 'Fouisseurs', color: '#c79be8' },
   { key: 'Empty', label: 'Vides', color: '#666' }
 ]
 
 /** Types qui ont un âge : on détaille leurs stades de vie sous le total. */
-const AGED: readonly (keyof Counts)[] = ['Herbivore', 'Omnivore', 'Carnivore']
+const AGED: readonly AnimalName[] = ['Herbivore', 'Omnivore', 'Carnivore', 'Burrower']
+
+const TRAIT_LABELS: Record<Trait, string> = {
+  sight: 'vue',
+  wary: 'vigilance',
+  social: 'instinct de groupe',
+  speed: 'vitesse'
+}
 
 export interface PopulationsPanel {
   refresh: () => void
@@ -31,8 +40,19 @@ export function createPopulationsPanel(
     defaultOpen: true
   })
 
+  // Replié au départ : le détail prend de la place.
+  const societyBody = createCollapsible(host, 'Groupes et évolution', {
+    id: 'society',
+    defaultOpen: false
+  })
+  const societyNote = document.createElement('div')
+  societyNote.className = 'pop-note'
+  societyNote.textContent = `Groupes d’au moins ${GROUP_SIZE}. Caractères moyens de 0 à 15 ; 8 = règles telles quelles.`
+  societyBody.append(societyNote)
+
   const rows = new Map<keyof Counts, HTMLSpanElement>()
-  const stageRows = new Map<keyof Counts, HTMLDivElement>()
+  const stageRows = new Map<AnimalName, HTMLDivElement>()
+  const societyRows = new Map<AnimalName, HTMLDivElement>()
   const table = document.createElement('div')
   table.className = 'pop-table'
 
@@ -49,11 +69,20 @@ export function createPopulationsPanel(
     row.append(name, val)
     table.append(row)
     rows.set(key, val)
-    if (AGED.includes(key)) {
+    const animal = AGED.find((name) => name === key)
+    if (animal) {
       const stages = document.createElement('div')
       stages.className = 'pop-stages'
       table.append(stages)
-      stageRows.set(key, stages)
+      stageRows.set(animal, stages)
+      const heading = document.createElement('div')
+      heading.className = 'pop-name'
+      heading.style.color = color
+      heading.textContent = label
+      const society = document.createElement('div')
+      society.className = 'pop-stages'
+      societyBody.append(heading, society)
+      societyRows.set(animal, society)
     }
   }
 
@@ -72,7 +101,7 @@ export function createPopulationsPanel(
   let busy = false
   let timer: number | undefined
 
-  const apply = ({ counts, atStage }: Census): void => {
+  const apply = ({ counts, atStage, society }: Census): void => {
     latest = counts
     for (const { key } of LABELS) {
       const el = rows.get(key)
@@ -84,8 +113,21 @@ export function createPopulationsPanel(
       )
       el.textContent = `${young} jeunes · ${adult} adultes · ${old} anciens`
     }
+    for (const [key, el] of societyRows) {
+      const state = society(key)
+      if (!state) {
+        el.textContent = 'disparus'
+        continue
+      }
+      const traits = TRAITS.map(
+        (trait) => `${TRAIT_LABELS[trait]} ${state.traits[trait].toFixed(1).replace('.', ',')}`
+      )
+      el.textContent =
+        `${state.groups} groupe${state.groups > 1 ? 's' : ''} (le plus grand : ${state.largest}) · ` +
+        `génération ${Math.round(state.generation)} · ${traits.join(' · ')}`
+    }
     const alive =
-      counts.Plant + counts.Herbivore + counts.Omnivore + counts.Carnivore
+      counts.Plant + counts.Herbivore + counts.Omnivore + counts.Carnivore + counts.Burrower
     living.textContent = `Vivants : ${alive.toLocaleString('fr-FR')}`
     note.textContent = 'Comptage exact · ~1,5 s'
   }

@@ -1,9 +1,19 @@
 import shaderCode from '../../../shaders/init.wgsl?raw'
+import { DEFAULT_WATER_PERCENT, createTerrain, randomSeed } from './terrain'
 
 export interface GridDims {
   x: number
   y: number
   z: number
+}
+
+/** Réglages du monde de départ : les mêmes réglages redonnent le même monde. */
+export interface WorldSettings {
+  seed: number
+  /** Nombre approximatif d'organismes. */
+  organisms: number
+  /** Part de la surface sous l'eau, en %. */
+  waterPercent: number
 }
 
 export interface Grid {
@@ -12,22 +22,41 @@ export interface Grid {
   size: number
   volume: number
   buffer: GPUBuffer
-  /** Recrée le monde de départ avec environ `organisms` organismes. */
-  generate: (organisms: number) => void
+  /** Gènes des animaux, un u32 par case (voir genes.ts). */
+  genes: GPUBuffer
+  /** Recrée le monde de départ. */
+  generate: (world: WorldSettings) => void
 }
 
 /** Nombre approximatif d'organismes au départ. */
 export const DEFAULT_ORGANISMS = 400
 
-export function createGrid(device: GPUDevice, dims: GridDims, seed: number): Grid {
+/** Un monde jamais vu, avec les réglages par défaut. */
+export function randomWorld(): WorldSettings {
+  return {
+    seed: randomSeed(),
+    organisms: DEFAULT_ORGANISMS,
+    waterPercent: DEFAULT_WATER_PERCENT
+  }
+}
+
+export function createGrid(device: GPUDevice, dims: GridDims, world: WorldSettings): Grid {
   const volume = dims.x * dims.y * dims.z
   const buffer = device.createBuffer({
     size: volume * Uint32Array.BYTES_PER_ELEMENT,
     usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST
   })
+  const genes = device.createBuffer({
+    size: buffer.size,
+    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
+  })
   const params = device.createBuffer({
     size: 32,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
+  })
+  const heights = device.createBuffer({
+    size: dims.x * dims.z * Uint32Array.BYTES_PER_ELEMENT,
+    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
   })
 
   const pipeline = device.createComputePipeline({
@@ -38,15 +67,19 @@ export function createGrid(device: GPUDevice, dims: GridDims, seed: number): Gri
     layout: pipeline.getBindGroupLayout(0),
     entries: [
       { binding: 0, resource: { buffer: params } },
-      { binding: 1, resource: { buffer } }
+      { binding: 1, resource: { buffer } },
+      { binding: 2, resource: { buffer: genes } },
+      { binding: 3, resource: { buffer: heights } }
     ]
   })
 
-  const generate = (organisms: number): void => {
+  const generate = ({ seed, organisms, waterPercent }: WorldSettings): void => {
+    const terrain = createTerrain(dims, seed, waterPercent)
+    device.queue.writeBuffer(heights, 0, terrain.heights)
     device.queue.writeBuffer(
       params,
       0,
-      new Uint32Array([dims.x, dims.y, dims.z, seed, organisms, 0, 0, 0])
+      new Uint32Array([dims.x, dims.y, dims.z, seed, organisms, terrain.waterLevel, 0, 0])
     )
     const encoder = device.createCommandEncoder()
     const pass = encoder.beginComputePass()
@@ -60,13 +93,14 @@ export function createGrid(device: GPUDevice, dims: GridDims, seed: number): Gri
     pass.end()
     device.queue.submit([encoder.finish()])
   }
-  generate(DEFAULT_ORGANISMS)
+  generate(world)
 
   return {
     dims,
     size: Math.max(dims.x, dims.y, dims.z),
     volume,
     buffer,
+    genes,
     generate
   }
 }

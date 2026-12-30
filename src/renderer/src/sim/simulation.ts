@@ -13,13 +13,17 @@ export type StepFn = () => number
 export interface Simulation {
   step: StepFn
   setRules: (rules: Rules) => void
-  /** Remet le compteur de ticks à zéro (après une nouvelle génération du monde). */
-  reset: () => void
+  /** Repart du tick 0 avec la graine du monde qui vient d'être généré. */
+  reset: (seed: number) => void
 }
 
-export function createSimulation(device: GPUDevice, grid: Grid, seed: number): Simulation {
+export function createSimulation(device: GPUDevice, grid: Grid, initialSeed: number): Simulation {
   const next = device.createBuffer({
     size: grid.buffer.size,
+    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC
+  })
+  const nextGenes = device.createBuffer({
+    size: grid.genes.size,
     usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC
   })
   // Intentions des animaux, écrites par les trois premières passes et lues par la dernière.
@@ -37,7 +41,14 @@ export function createSimulation(device: GPUDevice, grid: Grid, seed: number): S
 
   // Les quatre passes partagent les mêmes buffers, donc une disposition explicite :
   // avec layout 'auto', chaque pipeline aurait la sienne, incompatible avec les autres.
-  const types: GPUBufferBindingType[] = ['uniform', 'read-only-storage', 'storage', 'storage']
+  const types: GPUBufferBindingType[] = [
+    'uniform',
+    'read-only-storage',
+    'storage',
+    'storage',
+    'read-only-storage',
+    'storage'
+  ]
   const bindGroupLayout = device.createBindGroupLayout({
     entries: types.map((type, binding) => ({
       binding,
@@ -47,12 +58,12 @@ export function createSimulation(device: GPUDevice, grid: Grid, seed: number): S
   })
   const layout = device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayout] })
   const module = device.createShaderModule({ code: shaderCode })
-  const pipelines = ['carnivores', 'omnivores', 'herbivores', 'resolve'].map((entryPoint) =>
+  const pipelines = ['carnivores', 'omnivores', 'prey', 'resolve'].map((entryPoint) =>
     device.createComputePipeline({ layout, compute: { module, entryPoint } })
   )
   const bindGroup = device.createBindGroup({
     layout: bindGroupLayout,
-    entries: [params, grid.buffer, next, intents].map((buffer, binding) => ({
+    entries: [params, grid.buffer, next, intents, grid.genes, nextGenes].map((buffer, binding) => ({
       binding,
       resource: { buffer }
     }))
@@ -60,6 +71,7 @@ export function createSimulation(device: GPUDevice, grid: Grid, seed: number): S
   const groupsX = Math.ceil(grid.dims.x / 4)
   const groupsY = Math.ceil(grid.dims.y / 4)
   const groupsZ = Math.ceil(grid.dims.z / 4)
+  let seed = initialSeed
   let tick = 0
 
   return {
@@ -67,7 +79,8 @@ export function createSimulation(device: GPUDevice, grid: Grid, seed: number): S
       rules = { ...nextRules }
       writeRules()
     },
-    reset(): void {
+    reset(nextSeed: number): void {
+      seed = nextSeed
       tick = 0
     },
     step(): number {
@@ -87,6 +100,7 @@ export function createSimulation(device: GPUDevice, grid: Grid, seed: number): S
       }
       pass.end()
       encoder.copyBufferToBuffer(next, 0, grid.buffer, 0, grid.buffer.size)
+      encoder.copyBufferToBuffer(nextGenes, 0, grid.genes, 0, grid.genes.size)
       device.queue.submit([encoder.finish()])
       return tick
     }

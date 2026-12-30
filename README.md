@@ -8,12 +8,15 @@ A 3D voxel ecosystem simulator inspired by cellular automata and artificial life
 
 - **3D voxel grid** rendered with WebGPU (ray marching / DDA), no Three.js or similar engine
 - **Lighting:** sun and moon following the day/night cycle, cast shadows, ambient occlusion, translucent water with waves and reflections. Render shaders are written in TypeScript with [TypeGPU](https://docs.swmansion.com/TypeGPU/)
-- **Cell types:** empty, plant, nutrient, herbivore, omnivore, carnivore
+- **Cell types:** empty, plant, nutrient, herbivore, omnivore, carnivore, burrower
 - **Lifelike organisms:** hares, foxes and boars on land, fish in the lake, leafy plants swaying in the wind. Moves are spread between ticks, with walking, turning and feeding motion. One entry per species in `render/shaders/species.ts`
 - **Natural terrain:** continuous relief, a lake with sloping banks and islands
 - **Rooted plants** that spread along the ground and push roots into the top of the soil
 - **Life stages:** young, adult, old, then death, for plants and animals
 - **Food chain:** herbivores flee, omnivores scavenge, carnivores hunt; animals see around them and need a partner to reproduce
+- **Life underground:** moles dig galleries, gnaw on roots and get dug up by hunters
+- **Groups:** herds, shoals and packs that stay together, watch for hunters and hunt as a team
+- **Evolution:** eyesight, wariness, herd instinct and speed are inherited with small mutations
 - **Plants as biomass:** eating reduces plant energy; the plant disappears only when fully consumed
 - **Nutrient lifecycle:** dead matter feeds omnivores, fertilises plants, then decays
 - **Orbital camera**, axis cut planes, and per-type visibility filters
@@ -60,14 +63,21 @@ Other scripts:
 | Mouse drag | Orbit camera |
 | Scroll | Zoom |
 | Cut X / Y / Z sliders | Slice the cube along each axis |
-| Type checkboxes | Show / hide plants, nutrients, herbivores, carnivores, omnivores |
+| Type checkboxes | Show / hide plants, nutrients, herbivores, carnivores, omnivores, burrowers |
+| Vue souterraine | Make the soil translucent: roots, galleries and moles show through |
+| Couleur par groupe | One colour per animal group |
 | Qualité | Render resolution: fast (0.5×), normal (1×), fine (1.5×) |
 | **Play / Pause** | Start or stop the simulation |
 | **Step** | Advance one tick |
 | Speed slider | Ticks per second |
 | **Space** | Toggle play / pause |
-| Organismes slider | Approximate number of organisms at start (applies immediately before the first tick) |
-| **Relancer le monde** | Regenerate the starting world |
+| Organismes slider | Approximate number of organisms at start |
+| Eau slider | Share of the surface under water at start (35% by default) |
+| Graine | Seed of the world: the same seed and sliders give the same world again |
+| **Nouveau monde** | New random terrain |
+| **Relancer ce monde** | Restart with the seed and sliders shown |
+
+Before the first tick, the sliders and the seed apply immediately.
 
 ## Cell types
 
@@ -77,8 +87,9 @@ Other scripts:
 | Plant | green | Grows, seeds, ages; its biomass is depleted by grazing and regrows in daylight |
 | Nutrient | brown | Dead matter: eaten by omnivores, fertilises neighbours, then decays and may germinate |
 | Herbivore | blue | Eats plants, flees hunters |
-| Omnivore | ochre | Eats plants and nutrients; hunts young herbivores when hungry |
-| Carnivore | red | Hunts herbivores and omnivores |
+| Omnivore | ochre | Eats plants and nutrients; hunts young herbivores and burrowers when hungry |
+| Carnivore | red | Hunts herbivores and omnivores, digs up burrowers |
+| Burrower | purple | Lives in the soil, eats roots |
 
 ## Simulation rules (current)
 
@@ -86,7 +97,8 @@ One **tick** updates the whole grid. Every cell also has a medium: soil, water o
 
 ### Terrain
 
-- Soil is solid: animals and nutrients stay on top of it, only plant roots can enter it.
+- Each launch draws a new random world: a coast, a lake, an island or a flooded valley, with varying relief. The requested share of the surface is always under water, whatever the seed (`sim/terrain.ts`).
+- Soil is solid: animals and nutrients stay on top of it. Only plant roots and burrowers can enter it.
 - Animals walk on the ground surface (climbing one step up or down) or swim in water.
 - Anything left without support in the air falls.
 
@@ -102,13 +114,14 @@ Plants and animals have an age. They are **young** for the first 18% of their li
 | Herbivore | 700 | slower, easier to catch, no offspring | same |
 | Omnivore | 900 | slower, hunts less well, no offspring | same |
 | Carnivore | 1200 | slower, hunts less well, no offspring | same |
+| Burrower | 800 | slower, no offspring | same |
 
 ### Plants
 
 - A stem needs ground or another stem below it; an adult plant spreads sideways along the slope, unless three stems already compete for the light there.
 - Seeds carried by the wind also sprout on bare ground, far from any plant.
 - Stems are limited in height ("Hauteur max", 8 cells). Water plants stay under water.
-- Roots grow down from a plant, up to "Racines" cells deep (3 by default, 0 = surface only). They cannot be eaten and let the plant regrow, but wither once the plant above is gone.
+- Roots grow down from a plant, up to "Racines" cells deep (3 by default, 0 = surface only). Only burrowers eat them. They let the plant regrow, but wither once the plant above is gone.
 - A stem that dies of age or is cut at its base turns into nutrients.
 
 ### Animals
@@ -121,6 +134,25 @@ Each animal, every tick, does the first of these that applies:
 4. **Move** towards food or a partner in sight (8 cells for herbivores, 16 for hunters), keep heading straight if there is none, or rest when full.
 
 Metabolism costs 1 energy every 9 ticks. At energy 0, or of old age, an animal dies and leaves nutrients. Half of the prey caught leave a carcass.
+
+### Burrowers
+
+- They live in the soil, down to 6 cells deep, and never dig next to water.
+- Digging takes time (about one cell every two ticks). The gallery left behind can be used freely, then fills in after about 250 ticks.
+- They eat roots. A plant whose root is being gnawed also loses biomass above ground.
+- Hunters on land can dig one up when it is right under the surface.
+
+### Groups
+
+- Each animal belongs to a group; the young join their mother's.
+- With nothing better to do, an animal walks back to its group and heads the same way.
+- More eyes: each companion in sight makes it likelier to notice a hunter.
+- Packs: each hunting companion nearby adds 4 points to the success of an attack, and companions attacking the same prey get half a meal.
+- A lone animal joins the nearest group of its kind. When a place is too crowded, an adult sometimes leaves to found a new group.
+
+### Evolution
+
+Each animal carries four traits from 0 to 15 (8 = the rules as set): eyesight, wariness, herd instinct, speed. A newborn takes each trait from one parent or the other, with a 25% chance of a small mutation. Good eyes and speed cost more energy. Nothing picks the "best" animals: those that survive and breed pass their traits on. The "Groupes et évolution" panel shows the averages, the generation and the number of groups. Animals do not learn during their life.
 
 ### Nutrients
 
@@ -167,7 +199,9 @@ docs/gdd/        Game design document (French)
   - bits 0–2: type  
   - bits 3–7: energy (plant biomass, nutrient freshness)  
   - bits 8–9: medium; 10–11: life stage; 12–22: age in ticks  
+  - in empty soil, energy > 0 means an open gallery
   - bits 23–31: facing, last action and previous heading, for the renderer (see `sim/cell.ts`)  
+- Second `N³` buffer for the animals' genes: four traits, group, generation (see `sim/genes.ts`)
 - Index: `x + y*N + z*N*N`
 
 ## Roadmap
@@ -184,7 +218,7 @@ docs/gdd/        Game design document (French)
 
 **In progress:** M4 (carnivores and omnivores) implemented.
 
-Later ideas (open): heritable mutations, Margolus neighbourhood for conflict-free movement, chunked inactive regions, larger grids (up to ~1000³ experimental).
+Later ideas (open): individual learning, Margolus neighbourhood for conflict-free movement, chunked inactive regions, larger grids (up to ~1000³ experimental).
 
 ## Performance targets (aspirational)
 
@@ -197,7 +231,7 @@ Later ideas (open): heritable mutations, Margolus neighbourhood for conflict-fre
 ## Design notes
 
 - Each compute invocation writes only its own cell → no write conflicts.
-- A tick is four passes: carnivores, omnivores then herbivores record an intent, then every cell resolves its next state. One winner per destination cell, so no animal is lost or duplicated.
+- A tick is four passes: carnivores, omnivores, then prey (herbivores and burrowers) record an intent, then every cell resolves its next state. One winner per destination cell, so no animal is lost or duplicated.
 - Movement and reproduction are pure functions of the current state so empty cells can accept incoming animals deterministically.
 - Simulation and rendering run at independent rates.
 - Full design document (French): [`docs/gdd/GDD - Biosphère 3D.md`](docs/gdd/GDD%20-%20Biosphère%203D.md)

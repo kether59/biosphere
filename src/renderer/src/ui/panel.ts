@@ -3,15 +3,19 @@ import { createCollapsible } from './collapsible'
 export interface Filter {
   cut: [number, number, number]
   mask: number
+  /** Terre translucide. */
+  xray: boolean
+  /** Une couleur par groupe d'animaux. */
+  tribes: boolean
 }
 
-const TYPES = ['Plantes', 'Nutriments', 'Végétariens', 'Carnivores', 'Omnivores']
+const TYPES = ['Plantes', 'Nutriments', 'Végétariens', 'Carnivores', 'Omnivores', 'Fouisseurs']
 
 export function createPanel(
   dims: { x: number; y: number; z: number },
   onChange: (filter: Filter) => void
 ): Filter {
-  const filter: Filter = { cut: [dims.x, dims.y, dims.z], mask: 0b111110 }
+  const filter: Filter = { cut: [dims.x, dims.y, dims.z], mask: 0b1111110, xray: false, tribes: false }
   const panel = document.querySelector<HTMLDivElement>('#panel')!
   const body = createCollapsible(panel, 'Vue', { id: 'view', defaultOpen: false })
 
@@ -44,6 +48,21 @@ export function createPanel(
     input.checked = true
     input.addEventListener('change', () => {
       filter.mask ^= 1 << (i + 1)
+      onChange(filter)
+    })
+    addInput(label, input)
+  })
+
+  ;(
+    [
+      ['Vue souterraine', 'xray'],
+      ['Couleur par groupe', 'tribes']
+    ] as const
+  ).forEach(([label, key]) => {
+    const input = document.createElement('input')
+    input.type = 'checkbox'
+    input.addEventListener('change', () => {
+      filter[key] = input.checked
       onChange(filter)
     })
     addInput(label, input)

@@ -74,6 +74,25 @@ const FIELDS: { title: string; fields: Field[] }[] = [
     ]
   },
   {
+    title: 'Fouisseurs',
+    fields: [
+      { key: 'gainRoot', label: 'Gain (racine)', min: 1, max: 20 },
+      { key: 'burrReproThreshold', label: 'Seuil reprod.', min: 5, max: 31 },
+      { key: 'burrCrowd', label: 'Voisins max', min: 1, max: 20 },
+      { key: 'burrLifespan', label: 'Durée de vie', min: 100, max: 2000, step: 50 },
+      { key: 'digDepth', label: 'Profondeur max', min: 2, max: 16 },
+      { key: 'tunnelTicks', label: 'Durée galeries', min: 50, max: 3000, step: 50 }
+    ]
+  },
+  {
+    title: 'Groupes et évolution',
+    fields: [
+      { key: 'herding', label: 'Instinct groupe (%)', min: 0, max: 100 },
+      { key: 'packBonus', label: 'Aide en meute (%)', min: 0, max: 30 },
+      { key: 'mutationPercent', label: 'Mutations (%)', min: 0, max: 100 }
+    ]
+  },
+  {
     title: 'Terrarium',
     fields: [
       { key: 'gravityChance', label: 'Gravité (/1000)', min: 0, max: 500 },
