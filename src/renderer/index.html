@@ -22,10 +22,13 @@
         height: 100%;
         display: block;
       }
-      #status {
+      #topbar {
         position: fixed;
         top: 12px;
         left: 12px;
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
         text-shadow: 0 1px 2px #000;
         z-index: 5;
       }
@@ -89,7 +92,10 @@
       }
       body.menu-open #panel,
       body.menu-open #rules,
-      body.menu-open #pops {
+      body.menu-open #pops,
+      body.menu-open #camera,
+      body.menu-open #quest,
+      body.menu-open #menu-button {
         display: none;
       }
       #start-menu {
@@ -171,9 +177,48 @@
       }
       body.hud-hidden #panel,
       body.hud-hidden #rules,
-      body.hud-hidden #pops {
+      body.hud-hidden #pops,
+      body.hud-hidden #quest,
+      body.hud-hidden:not(.minimal-hud) #camera {
         display: none !important;
       }
+      #menu-button { margin: 0; }
+      #camera {
+        position: fixed;
+        bottom: 12px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: 290px;
+        padding: 8px 12px;
+        background: #000c;
+        border-radius: 8px;
+        backdrop-filter: blur(4px);
+        z-index: 5;
+      }
+      /* En Chill, le centre de l'image reste dégagé. */
+      body.minimal-hud #camera { left: auto; right: 12px; transform: none; }
+      body.minimal-hud #rules { max-height: calc(100vh - 340px); }
+      #camera label { display: block; margin: 6px 0; }
+      #camera button[aria-pressed='true'] { background: #2f6fb0; color: #fff; }
+      .camera-resume { background: #8f8; color: #111; font-weight: 600; }
+      .camera-info { margin-top: 6px; color: #cde; }
+      #quest {
+        position: fixed;
+        top: 44px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: 290px;
+        padding: 6px 12px;
+        background: #000c;
+        border-radius: 8px;
+        backdrop-filter: blur(4px);
+        z-index: 5;
+      }
+      #quest:empty { display: none; }
+      #quest progress { width: 100%; margin: 6px 0 2px; }
+      .quest-won { color: #8f8; font-weight: 600; }
+      .quest-lost { color: #ff6b6b; font-weight: 600; }
+      [hidden] { display: none !important; }
       .collapse { margin-bottom: 6px; }
       .collapse-head {
         display: flex; align-items: center; gap: 6px; width: 100%;
@@ -193,11 +238,16 @@
   </head>
   <body class="menu-open">
     <canvas id="view"></canvas>
-    <div id="status">Initialisation de WebGPU…</div>
+    <div id="topbar">
+      <button id="menu-button" type="button" title="Quitte ce monde et revient au choix du mode">☰ Menu</button>
+      <div id="status">Initialisation de WebGPU…</div>
+    </div>
     <div id="error"></div>
     <div id="panel"></div>
     <div id="rules"></div>
     <div id="pops"></div>
+    <div id="camera"></div>
+    <div id="quest"></div>
     <script type="module" src="./src/main.ts"></script>
   </body>
 </html>

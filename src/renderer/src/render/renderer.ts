@@ -21,6 +21,12 @@ export type DrawFn = (
   scale?: number
 ) => void
 
+export interface Renderer {
+  draw: DrawFn
+  /** Change seulement le point de vue : la grille n'est pas relue, bien moins cher que `draw`. */
+  look: (orbit: Orbit) => void
+}
+
 // La page interdit l'évaluation de code (CSP) : TypeGPU doit écrire les buffers sans `new Function`.
 setGlobalJITPreference('disabled')
 
@@ -42,7 +48,7 @@ function halton(index: number, base: number): number {
   return result
 }
 
-export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, grid: Grid): DrawFn {
+export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, grid: Grid): Renderer {
   // TypeGPU se pose sur le GPUDevice existant : la simulation garde son code WebGPU et son WGSL.
   const root = tgpu.initFromDevice({ device })
   const context = root.configureContext({ canvas })
@@ -209,7 +215,7 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, gri
     requestAnimationFrame(frame)
   }
 
-  return (orbit, filter, tick = 0, rules = DEFAULT_RULES, scale = 1) => {
+  const draw: DrawFn = (orbit, filter, tick = 0, rules = DEFAULT_RULES, scale = 1) => {
     if (latest && latest[2] !== tick) {
       const now = performance.now()
       animateUntil = now + ANIMATION_MS
@@ -219,4 +225,11 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, gri
     changed = true
     schedule()
   }
+  const look = (orbit: Orbit): void => {
+    if (!latest) return
+    latest[0] = orbit
+    samples = 0
+    schedule()
+  }
+  return { draw, look }
 }

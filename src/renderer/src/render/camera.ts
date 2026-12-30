@@ -9,7 +9,7 @@ export interface Orbit {
 
 const MAX_PITCH = 1.5
 
-const clamp = (value: number, min: number, max: number): number =>
+export const clamp = (value: number, min: number, max: number): number =>
   Math.min(max, Math.max(min, value))
 
 const normalize = ([x, y, z]: Vec3): Vec3 => {
@@ -76,3 +76,45 @@ export function pan(orbit: Orbit, dx: number, dy: number): Orbit {
 
 /** Tangente du demi-angle vertical (champ de 42°). */
 export const tanHalfFov = Math.tan((42 * Math.PI) / 360)
+
+/** Part du chemin à parcourir en `dt` secondes ; le résultat ne dépend pas du nombre d'images/s. */
+export const easing = (rate: number, dt: number): number => 1 - Math.exp(-rate * dt)
+
+export const lerp = (from: number, to: number, t: number): number => from + (to - from) * t
+
+export const lerpVec = (from: Vec3, to: Vec3, t: number): Vec3 => [
+  lerp(from[0], to[0], t),
+  lerp(from[1], to[1], t),
+  lerp(from[2], to[2], t)
+]
+
+/** Comme lerp, par le plus court chemin autour du cercle. */
+export const lerpAngle = (from: number, to: number, t: number): number =>
+  from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * t
+
+/** Vue identique, avec le point visé à une autre distance de l'œil. */
+export function reframe(orbit: Orbit, distance: number): Orbit {
+  return withEye({ ...orbit, distance }, basis(orbit).eye)
+}
+
+/** Déplace l'œil sans changer la direction du regard. */
+export function withEye(orbit: Orbit, eye: Vec3): Orbit {
+  const { forward } = basis(orbit)
+  return {
+    ...orbit,
+    target: [
+      eye[0] + forward[0] * orbit.distance,
+      eye[1] + forward[1] * orbit.distance,
+      eye[2] + forward[2] * orbit.distance
+    ]
+  }
+}
+
+/** Angles pour regarder `to` depuis `from`. */
+export function anglesTowards(from: Vec3, to: Vec3): { yaw: number; pitch: number } {
+  const [x, y, z] = [from[0] - to[0], from[1] - to[1], from[2] - to[2]]
+  return {
+    yaw: Math.atan2(x, z),
+    pitch: clamp(Math.atan2(y, Math.hypot(x, z)), -MAX_PITCH, MAX_PITCH)
+  }
+}

@@ -60,8 +60,12 @@ Other scripts:
 
 | Input | Action |
 |-------|--------|
-| Mouse drag | Orbit camera |
-| Scroll | Zoom |
+| Mouse drag | Orbit camera (look around in Balade) |
+| Right drag | Pan |
+| Scroll | Zoom (move forward in Balade) |
+| **H** | Show / hide the panels |
+| **☰ Menu** | Leave this world and choose another mode |
+| Caméra → Orbite / Balade / Suivi | Orbit, wander through the terrarium, or follow (see below) |
 | Cut X / Y / Z sliders | Slice the cube along each axis |
 | Type checkboxes | Show / hide plants, nutrients, herbivores, carnivores, omnivores, burrowers |
 | Vue souterraine | Make the soil translucent: roots, galleries and moles show through |
@@ -78,6 +82,23 @@ Other scripts:
 | **Relancer ce monde** | Restart with the seed and sliders shown |
 
 Before the first tick, the sliders and the seed apply immediately.
+
+## Game modes
+
+| Mode | Rules | Gardener power | Quest | Camera at start |
+|------|-------|----------------|-------|-----------------|
+| Nouvelle partie | read-only | 20 points | yes | orbit |
+| Bac à sable | editable | unlimited | no | orbit |
+| Terrarium | read-only | none | no | orbit |
+| Chill | read-only | none | no | guided tour; panels hidden, simulation running |
+
+The mode is kept when the page reloads. There is no gardener tool yet: a future one must go through `Power.spend` (`game/power.ts`). The quest is a placeholder: keep every species alive and at least 3 herbivore groups for 1000 ticks in a row, before tick 5000.
+
+## Camera
+
+- **Balade**: a guided flight over the landscape. ZQSD (WASD) or the arrows, E / A (E / Q) for up and down, or the mouse take over; "Reprendre la balade" gives control back.
+- **Suivi**: follows one animal, one group, or a zone (lake, bank, underground, or a marked point). When the animal dies, the camera moves to one of its group, else its species, else any animal. A long drag or a pan pauses it until "Reprendre le suivi". The soil turns translucent while the target is underground.
+- The GPU lists the animals at most 5 times per second, only while following (`sim/actors.ts`); the camera glides in between, every frame. The grid stores no identity: an animal is recognised by its species, lineage genes, age and position (`render/tracker.ts`).
 
 ## Cell types
 
