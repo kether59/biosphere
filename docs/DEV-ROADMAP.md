@@ -1,7 +1,7 @@
 # Biosphère 3D — feuille de route développement
 
 Document de suivi des étapes après le prototype simulateur.  
-Dernière mise à jour : 2026-12-30 · modes de jeu appliqués + caméra (S6).
+Dernière mise à jour : 2026-12-30 · outils du jardinier (S2), Terrarium et Chill réunis, réglages simplifiés (S7).
 
 Légende des statuts :
 
@@ -54,15 +54,15 @@ Passer d’un **vivarium observé** à un **jeu jardinier** (interventions + qu�
 
 ---
 
-### S2 — Pouvoir + première action jardinier
+### S2 — Pouvoir + outils du jardinier
 
-**Statut : Prévu**
+**Statut : Fait** (coûts et budget à équilibrer)
 
 - [x] Budget par mode, avec un point de passage unique pour les outils (`game/power.ts`)
-- [ ] Panneau **Pouvoir** (pour l'instant, une ligne dans le panneau Quête)
-- [ ] Raycast clic sur la grille → case cible
-- [ ] Outil **Semer une plante** (coût 1)
-- [ ] Outils soumis au budget via `Power.spend` (`campaign` limité, `sandbox` illimité, `terrarium` pas d’outils)
+- [x] Barre **Outils du jardinier** avec le pouvoir restant (`ui/toolbar.ts`)
+- [x] Clic sur le sol → case cible, avec un repère de la zone touchée
+- [x] Outils : semer, nourrir, ajouter herbivores, omnivores, carnivores ou fouisseurs (`game/tools.ts`, `garden.wgsl`)
+- [x] Outils soumis au budget via `Power.spend` (`campaign` limité, `sandbox` illimité, `terrarium` pas d’outils)
 
 **Dépend de :** S0, idéalement S1  
 **Débloque :** boucle d’interaction joueur
@@ -110,17 +110,26 @@ Passer d’un **vivarium observé** à un **jeu jardinier** (interventions + qu�
 
 ---
 
-### S6 — Modes appliqués et caméra Chill
+### S6 — Modes appliqués et caméra
 
 **Statut : Fait**
 
-- [x] Règles en lecture seule hors bac à sable ; mode conservé au rechargement ; bouton Menu
-- [x] Quatrième mode **Chill** : panneaux masqués, lecture lancée, balade guidée
+- [x] Règles modifiables en bac à sable seulement ; mode conservé au rechargement ; bouton Menu
+- [x] **Terrarium** (ancien mode Chill inclus) : panneaux masqués, lecture lancée, caméra automatique ou manuelle
 - [x] Panneau **Caméra** : Orbite / Balade / Suivi (disponible dans tous les modes)
 - [x] Suivi d'un animal, d'un groupe ou d'une zone, avec reprise automatique si la cible meurt
 - [x] Bouger la caméra ne relit plus la grille (`Renderer.look`)
 
 **Fichiers :** `render/cameraRig.ts`, `render/tracker.ts`, `render/landscape.ts`, `sim/actors.ts`, `ui/cameraPanel.ts`
+
+---
+
+### S7 — Réglages simplifiés
+
+**Statut : Fait** (ambiances et crans extrêmes à équilibrer)
+
+- [x] Cinq ambiances et huit curseurs à cinq crans (`sim/knobs.ts`)
+- [x] Toutes les règles restent accessibles dans « Réglages détaillés »
 
 ---
 
@@ -137,15 +146,15 @@ Passer d’un **vivarium observé** à un **jeu jardinier** (interventions + qu�
 
 ## Mapping modes ↔ fonctionnalités
 
-| Fonction | Nouvelle partie | Bac à sable | Terrarium | Chill |
-|----------|-----------------|-------------|-----------|-------|
-| Menu S0 | ✓ | ✓ | ✓ | ✓ |
-| Populations (S1) | ✓ | ✓ | ✓ | masqué (H) |
-| Règles éditables | lecture seule | oui | lecture seule | lecture seule |
-| Pouvoir / outils (S2) | oui, budget 20 | oui, ∞ | non | non |
-| Quête + score (S3) | oui | non | non | non |
-| Caméra au départ (S6) | orbite | orbite | orbite | balade guidée |
-| Animations (S5) | oui | oui | oui | oui |
+| Fonction | Nouvelle partie | Bac à sable | Terrarium |
+|----------|-----------------|-------------|-----------|
+| Menu S0 | ✓ | ✓ | ✓ |
+| Populations (S1) | ✓ | ✓ | masqué au départ (H) |
+| Règles | par défaut | modifiables | par défaut |
+| Pouvoir / outils (S2) | oui, budget 20 | oui, ∞ | non |
+| Quête + score (S3) | oui | non | non |
+| Caméra au départ (S6) | manuelle | manuelle | automatique |
+| Animations (S5) | oui | oui | oui |
 
 ---
 

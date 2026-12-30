@@ -33,9 +33,9 @@ A 3D voxel ecosystem simulator inspired by cellular automata and artificial life
 
 On launch, pick a mode:
 
-1. **Nouvelle partie** — gardener campaign (quests/score come in later milestones)
-2. **Bac à sable** — full rule tweaking, free interventions
-3. **Terrarium** — autonomous vivarium, observation only
+1. **Nouvelle partie** — a quest to complete, with limited power for the gardener's tools
+2. **Bac à sable** — every tool without limit, and the rules of the world to tune
+3. **Terrarium** — autonomous vivarium: just watch, with an automatic or manual camera
 
 Dev roadmap: [`docs/DEV-ROADMAP.md`](docs/DEV-ROADMAP.md)
 
@@ -63,10 +63,12 @@ Other scripts:
 | Mouse drag | Orbit camera (look around in Balade) |
 | Right drag | Pan |
 | Scroll | Zoom (move forward in Balade) |
-| **H** | Show / hide the panels |
+| **H**, or the button at the top | Show / hide the panels |
+| Click with a gardener's tool | Place it on the ground (**Esc** puts the tool away) |
+| Caméra → Automatique / Manuelle | Let the camera wander and follow animals by itself, or take over |
 | **☰ Menu** | Leave this world and choose another mode |
 | Caméra → Orbite / Balade / Suivi | Orbit, wander through the terrarium, or follow (see below) |
-| Cut X / Y / Z sliders | Slice the cube along each axis |
+| Vue → Couper le terrain | Slice the cube along each axis |
 | Type checkboxes | Show / hide plants, nutrients, herbivores, carnivores, omnivores, burrowers |
 | Vue souterraine | Make the soil translucent: roots, galleries and moles show through |
 | Couleur par groupe | One colour per animal group |
@@ -87,15 +89,37 @@ Before the first tick, the sliders and the seed apply immediately.
 
 | Mode | Rules | Gardener power | Quest | Camera at start |
 |------|-------|----------------|-------|-----------------|
-| Nouvelle partie | read-only | 20 points | yes | orbit |
-| Bac à sable | editable | unlimited | no | orbit |
-| Terrarium | read-only | none | no | orbit |
-| Chill | read-only | none | no | guided tour; panels hidden, simulation running |
+| Nouvelle partie | default | 20 points | yes | manual |
+| Bac à sable | editable | unlimited | no | manual |
+| Terrarium | default | none | no | automatic; panels hidden, simulation running |
 
-The mode is kept when the page reloads. There is no gardener tool yet: a future one must go through `Power.spend` (`game/power.ts`). The quest is a placeholder: keep every species alive and at least 3 herbivore groups for 1000 ticks in a row, before tick 5000.
+The mode is kept when the page reloads. The quest is a placeholder: keep every species alive and at least 3 herbivore groups for 1000 ticks in a row, before tick 5000.
+
+### Gardener's tools
+
+Pick a tool in the bar at the bottom, then click on the ground. A ring shows the area.
+
+| Tool | Places | Cost |
+|------|--------|------|
+| Semer | up to 14 plants | 1 |
+| Nourrir | up to 12 nutrients | 1 |
+| Herbivores | up to 6, one group | 3 |
+| Omnivores | up to 4, one group | 4 |
+| Carnivores | up to 4, one group | 5 |
+| Fouisseurs | up to 5, under dry land | 3 |
+
+Tools only use free cells; when nothing fits, the points are given back. A new world restores the 20 points. Tools are listed in `game/tools.ts`, placed by `garden.wgsl`, and paid through `Power.spend`.
+
+### Rules panel (Bac à sable)
+
+- **Ambiances**: ready-made combinations. "Équilibre" restores the default rules.
+- **Réglages**: eight sliders with five named steps, each moving several related rules together (`sim/knobs.ts`).
+- **Réglages détaillés**: every single rule, folded by theme. A slider says "personnalisé" once one of its rules has been changed by hand.
 
 ## Camera
 
+- **Automatique**: alternates a 40 s guided flight with 25 s following a random animal or group (`render/director.ts`). Dragging the mouse takes over until "Reprendre la caméra automatique".
+- **Manuelle**: the three modes below, plus the plain orbit.
 - **Balade**: a guided flight over the landscape. ZQSD (WASD) or the arrows, E / A (E / Q) for up and down, or the mouse take over; "Reprendre la balade" gives control back.
 - **Suivi**: follows one animal, one group, or a zone (lake, bank, underground, or a marked point). When the animal dies, the camera moves to one of its group, else its species, else any animal. A long drag or a pan pauses it until "Reprendre le suivi". The soil turns translucent while the target is underground.
 - The GPU lists the animals at most 5 times per second, only while following (`sim/actors.ts`); the camera glides in between, every frame. The grid stores no identity: an animal is recognised by its species, lineage genes, age and position (`render/tracker.ts`).
@@ -212,7 +236,7 @@ src/
       shaders/   Render shaders (TypeGPU): bricks, trace, shading, post
     ui/          Controls, panel, playback
     main.ts      Entry point
-  shaders/       WGSL (init, tick, count)
+  shaders/       WGSL (init, tick, count, garden)
 docs/gdd/        Game design document (French)
 ```
 

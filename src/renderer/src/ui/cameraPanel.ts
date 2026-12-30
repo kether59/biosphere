@@ -1,9 +1,14 @@
 import type { CameraMode, CameraRig } from '../render/cameraRig'
+import type { Director } from '../render/director'
 import type { Biome } from '../render/landscape'
 import type { FollowKind, Species, Tracker } from '../render/tracker'
 import { CellType } from '../sim/cell'
 import { createCollapsible } from './collapsible'
 
+const WHO: [boolean, string][] = [
+  [true, 'Automatique'],
+  [false, 'Manuelle']
+]
 const MODES: [CameraMode, string][] = [
   ['orbit', 'Orbite'],
   ['tour', 'Balade'],
@@ -46,11 +51,16 @@ function choices<T>(items: [T, string][], onPick: (value: T) => void) {
 }
 
 /** Panneau « Caméra ». Renvoie la fonction qui le remet en accord avec la caméra. */
-export function createCameraPanel(rig: CameraRig, tracker: Tracker, open: boolean): () => void {
+export function createCameraPanel(
+  rig: CameraRig,
+  director: Director,
+  tracker: Tracker,
+  open: boolean
+): () => void {
   const host = document.querySelector<HTMLDivElement>('#camera')!
   // Ouvert ou fermé, l'état est retenu à part pour les modes où la caméra est au premier plan.
   const body = createCollapsible(host, 'Caméra', {
-    id: open ? 'camera.chill' : 'camera',
+    id: open ? 'camera.terrarium' : 'camera',
     defaultOpen: open
   })
   let place: Biome | null = 'lake'
@@ -59,6 +69,11 @@ export function createCameraPanel(rig: CameraRig, tracker: Tracker, open: boolea
     action()
     refresh()
   }
+
+  const who = choices(WHO, (auto) => act(() => director.setAuto(auto))())
+  const autoNote = document.createElement('div')
+  autoNote.className = 'pop-note'
+  autoNote.textContent = 'La caméra se balade et suit les animaux. Glisse la souris pour prendre la main.'
 
   const modes = choices(MODES, (mode) => act(() => rig.setMode(mode))())
   const resume = button('', act(rig.resume))
@@ -132,20 +147,33 @@ export function createCameraPanel(rig: CameraRig, tracker: Tracker, open: boolea
   const info = document.createElement('div')
   info.className = 'camera-info'
   followBox.append(targets.row, animalBox, zoneBox, spinRow, info)
-  body.append(modes.row, resume, orbitBox, tourBox, followBox)
+  body.append(who.row, autoNote, modes.row, resume, orbitBox, tourBox, followBox)
+  // En automatique, on dit seulement qui est suivi.
+  const autoInfo = document.createElement('div')
+  autoInfo.className = 'camera-info'
+  body.append(autoInfo)
 
   const refresh = (): void => {
+    const { auto } = director
+    who.show(auto)
+    autoNote.hidden = !auto
+    modes.row.hidden = auto
     modes.show(rig.mode)
     targets.show(tracker.kind)
     places.show(place)
     resume.hidden = !rig.paused
-    resume.textContent = rig.mode === 'tour' ? 'Reprendre la balade' : 'Reprendre le suivi'
-    orbitBox.hidden = rig.mode !== 'orbit'
-    tourBox.hidden = rig.mode !== 'tour'
-    followBox.hidden = rig.mode !== 'follow'
+    resume.textContent = auto
+      ? 'Reprendre la caméra automatique'
+      : rig.mode === 'tour' ? 'Reprendre la balade' : 'Reprendre le suivi'
+    orbitBox.hidden = auto || rig.mode !== 'orbit'
+    tourBox.hidden = rig.mode !== 'tour' || (auto && !rig.paused)
+    followBox.hidden = auto || rig.mode !== 'follow'
     animalBox.hidden = tracker.kind === 'zone'
     zoneBox.hidden = tracker.kind !== 'zone'
+    spin.checked = rig.spin
     info.textContent = tracker.describe()
+    autoInfo.hidden = !auto || rig.mode !== 'follow'
+    autoInfo.textContent = info.textContent
   }
   refresh()
   return refresh

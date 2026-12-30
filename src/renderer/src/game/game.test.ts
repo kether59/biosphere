@@ -21,10 +21,17 @@ describe('pouvoir', () => {
     campaign.reset()
     expect(campaign.remaining()).toBe(20)
     expect(createPower(MODES.sandbox).spend(1e6)).toBe(true)
-    for (const mode of [MODES.terrarium, MODES.chill]) {
-      expect(createPower(mode).spend(1)).toBe(false)
-      expect(createPower(mode).spend(0)).toBe(false)
-    }
+    expect(createPower(MODES.terrarium).spend(1)).toBe(false)
+    expect(createPower(MODES.terrarium).spend(0)).toBe(false)
+  })
+
+  it('rend les points d’une action sans effet, jamais plus que le budget', () => {
+    const power = createPower(MODES.campaign)
+    power.spend(5)
+    power.refund(5)
+    expect(power.remaining()).toBe(20)
+    power.refund(5)
+    expect(power.remaining()).toBe(20)
   })
 
   it('refuse un coût négatif ou invalide', () => {

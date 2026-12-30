@@ -1,7 +1,7 @@
 import { MODES, type GameMode } from '../game/mode'
 
 /**
- * Écran titre : quatre entrées de jeu.
+ * Écran titre : trois entrées de jeu.
  * Appelle `onSelect` une seule fois ; l’overlay est retiré du DOM.
  */
 export function showStartMenu(onSelect: (mode: GameMode) => void): void {
@@ -23,7 +23,7 @@ export function showStartMenu(onSelect: (mode: GameMode) => void): void {
   const list = document.createElement('div')
   list.className = 'menu-actions'
 
-  const order: GameMode[] = ['campaign', 'sandbox', 'terrarium', 'chill']
+  const order: GameMode[] = ['campaign', 'sandbox', 'terrarium']
   for (const id of order) {
     const info = MODES[id]
     const btn = document.createElement('button')

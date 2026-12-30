@@ -77,6 +77,29 @@ export function pan(orbit: Orbit, dx: number, dy: number): Orbit {
 /** Tangente du demi-angle vertical (champ de 42°). */
 export const tanHalfFov = Math.tan((42 * Math.PI) / 360)
 
+/** Direction du regard passant par le pixel (x, y) d'une vue de `width` × `height`. */
+export function pixelRay(orbit: Orbit, x: number, y: number, width: number, height: number): Vec3 {
+  const { forward, right, up } = basis(orbit)
+  const sx = ((2 * x) / width - 1) * ((tanHalfFov * width) / height)
+  const sy = (1 - (2 * y) / height) * tanHalfFov
+  return normalize([0, 1, 2].map((i) => forward[i] + right[i] * sx + up[i] * sy) as Vec3)
+}
+
+/** Pixel où apparaît un point du monde ; null s'il est derrière l'œil. */
+export function project(
+  orbit: Orbit,
+  point: Vec3,
+  width: number,
+  height: number
+): [number, number] | null {
+  const { eye, forward, right, up } = basis(orbit)
+  const along = (axis: Vec3): number => axis.reduce((sum, a, i) => sum + a * (point[i] - eye[i]), 0)
+  const depth = along(forward)
+  if (depth < 0.1) return null
+  const scale = height / (2 * tanHalfFov * depth)
+  return [width / 2 + along(right) * scale, height / 2 - along(up) * scale]
+}
+
 /** Part du chemin à parcourir en `dt` secondes ; le résultat ne dépend pas du nombre d'images/s. */
 export const easing = (rate: number, dt: number): number => 1 - Math.exp(-rate * dt)
 
