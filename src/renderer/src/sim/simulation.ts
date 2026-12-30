@@ -13,11 +13,11 @@ export type StepFn = () => number
 export interface Simulation {
   step: StepFn
   setRules: (rules: Rules) => void
-  /** Remet le compteur de ticks à zéro (après une nouvelle génération du monde). */
-  reset: () => void
+  /** Repart du tick 0 avec la graine du monde qui vient d'être généré. */
+  reset: (seed: number) => void
 }
 
-export function createSimulation(device: GPUDevice, grid: Grid, seed: number): Simulation {
+export function createSimulation(device: GPUDevice, grid: Grid, initialSeed: number): Simulation {
   const next = device.createBuffer({
     size: grid.buffer.size,
     usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC
@@ -60,6 +60,7 @@ export function createSimulation(device: GPUDevice, grid: Grid, seed: number): S
   const groupsX = Math.ceil(grid.dims.x / 4)
   const groupsY = Math.ceil(grid.dims.y / 4)
   const groupsZ = Math.ceil(grid.dims.z / 4)
+  let seed = initialSeed
   let tick = 0
 
   return {
@@ -67,7 +68,8 @@ export function createSimulation(device: GPUDevice, grid: Grid, seed: number): S
       rules = { ...nextRules }
       writeRules()
     },
-    reset(): void {
+    reset(nextSeed: number): void {
+      seed = nextSeed
       tick = 0
     },
     step(): number {

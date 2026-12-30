@@ -66,8 +66,13 @@ Other scripts:
 | **Step** | Advance one tick |
 | Speed slider | Ticks per second |
 | **Space** | Toggle play / pause |
-| Organismes slider | Approximate number of organisms at start (applies immediately before the first tick) |
-| **Relancer le monde** | Regenerate the starting world |
+| Organismes slider | Approximate number of organisms at start |
+| Eau slider | Share of the surface under water at start (35% by default) |
+| Graine | Seed of the world: the same seed and sliders give the same world again |
+| **Nouveau monde** | New random terrain |
+| **Relancer ce monde** | Restart with the seed and sliders shown |
+
+Before the first tick, the sliders and the seed apply immediately.
 
 ## Cell types
 
@@ -86,6 +91,7 @@ One **tick** updates the whole grid. Every cell also has a medium: soil, water o
 
 ### Terrain
 
+- Each launch draws a new random world: a coast, a lake, an island or a flooded valley, with varying relief. The requested share of the surface is always under water, whatever the seed (`sim/terrain.ts`).
 - Soil is solid: animals and nutrients stay on top of it, only plant roots can enter it.
 - Animals walk on the ground surface (climbing one step up or down) or swim in water.
 - Anything left without support in the air falls.
