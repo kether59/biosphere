@@ -1,6 +1,7 @@
 import { createCollapsible } from './collapsible'
 
-export function createPlayback(step: () => void): void {
+/** `autoplay` : vitesse (ticks/s) à laquelle lancer la lecture tout de suite. */
+export function createPlayback(step: () => void, autoplay: number | null = null): void {
   const panel = document.querySelector<HTMLDivElement>('#panel')!
   const body = createCollapsible(panel, 'Lecture', { id: 'playback', defaultOpen: true })
 
@@ -13,7 +14,7 @@ export function createPlayback(step: () => void): void {
   speed.type = 'range'
   speed.min = '1'
   speed.max = '30'
-  speed.value = '5'
+  speed.value = String(autoplay ?? 5)
   single.textContent = 'Un pas'
 
   const refresh = (): void => {
@@ -43,6 +44,7 @@ export function createPlayback(step: () => void): void {
     if (!e.repeat) toggle()
   })
 
-  refresh()
+  if (autoplay === null) refresh()
+  else toggle()
   body.append(play, single, label)
 }

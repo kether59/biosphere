@@ -103,11 +103,21 @@ const FIELDS: { title: string; fields: Field[] }[] = [
   }
 ]
 
-/** Panneau de règles en direct. Retourne l'objet Rules muté à chaque changement. */
-export function createRulesPanel(onChange: (rules: Rules) => void): Rules {
+/**
+ * Panneau de règles en direct. Retourne l'objet Rules muté à chaque changement.
+ * `editable` à false : on peut lire les règles, pas les changer.
+ */
+export function createRulesPanel(onChange: (rules: Rules) => void, editable: boolean): Rules {
   const rules: Rules = { ...DEFAULT_RULES }
   const root = document.querySelector<HTMLDivElement>('#rules')!
   const body = createCollapsible(root, 'Règles', { id: 'rules', defaultOpen: true })
+
+  if (!editable) {
+    const note = document.createElement('div')
+    note.className = 'pop-note'
+    note.textContent = 'Lecture seule. Les règles se modifient dans le Bac à sable.'
+    body.append(note)
+  }
 
   for (const section of FIELDS) {
     const heading = document.createElement('div')
@@ -123,6 +133,7 @@ export function createRulesPanel(onChange: (rules: Rules) => void): Rules {
       input.max = String(field.max)
       input.step = String(field.step ?? 1)
       input.value = String(rules[field.key])
+      input.disabled = !editable
 
       const value = document.createElement('span')
       value.className = 'rule-value'
@@ -153,7 +164,7 @@ export function createRulesPanel(onChange: (rules: Rules) => void): Rules {
     })
     onChange(rules)
   })
-  body.append(reset)
+  if (editable) body.append(reset)
 
   return rules
 }

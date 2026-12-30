@@ -1,5 +1,5 @@
 import shaderCode from '../../../shaders/init.wgsl?raw'
-import { DEFAULT_WATER_PERCENT, createTerrain, randomSeed } from './terrain'
+import { DEFAULT_WATER_PERCENT, createTerrain, randomSeed, type Terrain } from './terrain'
 
 export interface GridDims {
   x: number
@@ -24,8 +24,10 @@ export interface Grid {
   buffer: GPUBuffer
   /** Gènes des animaux, un u32 par case (voir genes.ts). */
   genes: GPUBuffer
-  /** Recrée le monde de départ. */
-  generate: (world: WorldSettings) => void
+  /** Recrée le monde de départ et renvoie son relief, qui ne bouge plus ensuite. */
+  generate: (world: WorldSettings) => Terrain
+  /** Relief du monde créé avec la grille. */
+  terrain: Terrain
 }
 
 /** Nombre approximatif d'organismes au départ. */
@@ -73,7 +75,7 @@ export function createGrid(device: GPUDevice, dims: GridDims, world: WorldSettin
     ]
   })
 
-  const generate = ({ seed, organisms, waterPercent }: WorldSettings): void => {
+  const generate = ({ seed, organisms, waterPercent }: WorldSettings): Terrain => {
     const terrain = createTerrain(dims, seed, waterPercent)
     device.queue.writeBuffer(heights, 0, terrain.heights)
     device.queue.writeBuffer(
@@ -92,8 +94,9 @@ export function createGrid(device: GPUDevice, dims: GridDims, world: WorldSettin
     )
     pass.end()
     device.queue.submit([encoder.finish()])
+    return terrain
   }
-  generate(world)
+  const terrain = generate(world)
 
   return {
     dims,
@@ -101,7 +104,8 @@ export function createGrid(device: GPUDevice, dims: GridDims, world: WorldSettin
     volume,
     buffer,
     genes,
-    generate
+    generate,
+    terrain
   }
 }
 

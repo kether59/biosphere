@@ -16,8 +16,10 @@ function createWindow(): void {
     }
   })
 
-  // Aucune navigation ni nouvelle fenêtre.
-  win.webContents.on('will-navigate', (event) => event.preventDefault())
+  // Aucune navigation ni nouvelle fenêtre ; recharger la page (retour au menu) reste permis.
+  win.webContents.on('will-navigate', (event) => {
+    if (event.url !== win.webContents.getURL()) event.preventDefault()
+  })
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
 
   const devUrl = process.env['ELECTRON_RENDERER_URL']

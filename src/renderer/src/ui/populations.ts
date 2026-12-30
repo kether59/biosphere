@@ -32,7 +32,10 @@ export interface PopulationsPanel {
 
 export function createPopulationsPanel(
   device: GPUDevice,
-  grid: Grid
+  grid: Grid,
+  currentTick: () => number,
+  /** Appelé après chaque comptage, avec le tick compté. */
+  onCensus: (census: Census, tick: number) => void
 ): PopulationsPanel {
   const host = document.querySelector<HTMLDivElement>('#pops')!
   const body = createCollapsible(host, 'Populations', {
@@ -135,8 +138,12 @@ export function createPopulationsPanel(
   const refresh = (): void => {
     if (busy) return
     busy = true
+    const tick = currentTick()
     census()
-      .then(apply)
+      .then((result) => {
+        apply(result)
+        onCensus(result, tick)
+      })
       .catch((err: unknown) => {
         console.warn('populations: comptage impossible', err)
       })

@@ -2,7 +2,14 @@ import { createRenderer } from './render/renderer'
 import { createGrid, randomWorld, readGrid } from './sim/grid'
 import { countTypes } from './sim/stats'
 import { initGpu, maxStorageCells } from './gpu/device'
-import { initialOrbit } from './render/camera'
+import { createCameraRig } from './render/cameraRig'
+import { createLandscape } from './render/landscape'
+import { createTracker } from './render/tracker'
+import { createActorScan } from './sim/actors'
+import { createCameraPanel } from './ui/cameraPanel'
+import { createQuestPanel } from './ui/questPanel'
+import { createPower } from './game/power'
+import { advanceQuest, newQuest } from './game/quest'
 import { attachControls } from './ui/controls'
 import { createPanel } from './ui/panel'
 import { createWorldPanel } from './ui/worldPanel'
@@ -12,8 +19,12 @@ import { createPopulationsPanel } from './ui/populations'
 import { createSimulation } from './sim/simulation'
 import { createPlayback } from './ui/playback'
 import { showStartMenu } from './ui/menu'
-import { MODES, type GameMode } from './game/mode'
+import { MODES, saveMode, savedMode, type GameMode } from './game/mode'
+import type { Terrain } from './sim/terrain'
 import { DEFAULT_RULES, type Rules } from './sim/rules'
+
+/** Écart minimal entre deux relevés des animaux pour la caméra : au plus 5 par seconde. */
+const SCAN_MS = 200
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!
 const status = document.querySelector<HTMLDivElement>('#status')!
@@ -50,8 +61,10 @@ async function start(): Promise<void> {
   const dims = terrariumDims(maxCells)
   const world = randomWorld()
   const grid = createGrid(device, dims, world)
-  const requestDraw = createRenderer(device, canvas, grid)
-  let orbit = initialOrbit(grid.dims)
+  const renderer = createRenderer(device, canvas, grid)
+  const landscape = createLandscape(dims, grid.terrain)
+  const tracker = createTracker(landscape)
+  const rig = createCameraRig(dims, landscape, tracker)
   let rules: Rules = { ...DEFAULT_RULES }
   let tick = 0
   let mode: GameMode | null = null
@@ -61,12 +74,13 @@ async function start(): Promise<void> {
   let filter: ReturnType<typeof createPanel>
   let quality: ReturnType<typeof createQuality>
 
-  const redraw = (): void => requestDraw(orbit, filter, tick, rules, quality.scale)
+  let refreshCamera = (): void => {}
 
-  attachControls(canvas, grid.dims, orbit, (next) => {
-    orbit = next
-    redraw()
-  })
+  const redraw = (): void =>
+    // Une cible enterrée serait invisible : le sol devient translucide le temps du suivi.
+    renderer.draw(rig.orbit, { ...filter, xray: filter.xray || rig.underground }, tick, rules, quality.scale)
+
+  attachControls(canvas, rig, () => refreshCamera())
   window.addEventListener('resize', () => redraw())
 
   window.addEventListener('keydown', (e) => {
@@ -97,32 +111,108 @@ async function start(): Promise<void> {
     status.textContent = `WebGPU actif : ${name} | ${dims.x}×${dims.y}×${dims.z} | ${modeLabel} | tick ${tick} | ${dayNight}`
   }
 
+  /**
+   * Boucle de la caméra : à chaque image, indépendante du rythme de la simulation.
+   * Renvoie la fonction à appeler quand un nouveau monde est créé.
+   */
+  const startCamera = (): ((terrain: Terrain) => void) => {
+    const scan = createActorScan(device, grid)
+    let world = 0
+    let scanning = false
+    let scannedAt = -Infinity
+    let scannedTick = -1
+    let previous = performance.now()
+    let buried = false
+
+    const observe = async (): Promise<void> => {
+      const from = world
+      scanning = true
+      scannedTick = tick
+      try {
+        const sighting = await scan(tick)
+        // Un nouveau monde a pu être créé pendant la lecture.
+        if (from !== world) return
+        tracker.observe(sighting)
+        refreshCamera()
+      } finally {
+        scanning = false
+      }
+    }
+
+    const update = (now: number): void => {
+      requestAnimationFrame(update)
+      // Après une image très lente ou une fenêtre masquée, on reprend sans à-coup.
+      const dt = Math.min(Math.max(now - previous, 0) / 1000, 0.1)
+      previous = now
+      if (rig.mode === 'follow' && !scanning && tick !== scannedTick && now - scannedAt > SCAN_MS) {
+        scannedAt = now
+        observe().catch((error: unknown) => console.warn('caméra : relevé impossible', error))
+      }
+      const moved = rig.update(dt)
+      if (rig.underground !== buried) {
+        buried = rig.underground
+        redraw()
+      } else if (moved) {
+        renderer.look(rig.orbit)
+      }
+    }
+    requestAnimationFrame(update)
+
+    return (terrain) => {
+      world++
+      scannedTick = -1
+      rig.setLandscape(createLandscape(dims, terrain))
+      refreshCamera()
+    }
+  }
+  const resetCamera = startCamera()
+
   const enterMode = (selected: GameMode): void => {
     mode = selected
+    saveMode(selected)
     const info = MODES[selected]
     document.body.classList.remove('menu-open')
+    document.body.classList.toggle('minimal-hud', info.minimalHud)
+    document.body.classList.toggle('hud-hidden', info.minimalHud)
 
-    pops = createPopulationsPanel(device, grid)
+    rig.spin = info.minimalHud
+    rig.setMode(info.camera)
+    refreshCamera = createCameraPanel(rig, tracker, info.minimalHud)
+
+    // Les futurs outils du jardinier passeront par `power.spend`.
+    const power = createPower(info)
+    let quest = newQuest()
+    const showQuest = info.quests ? createQuestPanel(power) : null
+    showQuest?.(quest)
+
+    pops = createPopulationsPanel(
+      device,
+      grid,
+      () => tick,
+      (census, counted) => {
+        // Un comptage du monde précédent peut arriver après un redémarrage.
+        if (!showQuest || counted > tick) return
+        quest = advanceQuest(quest, counted, census)
+        showQuest(quest)
+      }
+    )
 
     createRulesPanel((next) => {
       rules = next
       sim.setRules(next)
       redraw()
-    })
-
-    const rulesEl = document.querySelector<HTMLDivElement>('#rules')
-    if (rulesEl && !info.editableRules) {
-      rulesEl.style.opacity = '0.55'
-      rulesEl.title = 'Règles verrouillées en Nouvelle partie (S0)'
-    }
+    }, info.editableRules)
 
     createWorldPanel(
       world,
       () => tick > 0,
       (next) => {
-        grid.generate(next)
+        resetCamera(grid.generate(next))
         sim.reset(next.seed)
         tick = 0
+        power.reset()
+        quest = newQuest()
+        showQuest?.(quest)
         pops?.refresh()
         showStatus()
         redraw()
@@ -133,14 +223,21 @@ async function start(): Promise<void> {
       tick = sim.step()
       showStatus()
       redraw()
-    })
+    }, info.autoplay)
 
     showStatus()
     console.info('[mode]', info.id, info)
     console.info('[hud] Touche H pour masquer/afficher les panneaux')
   }
 
-  showStartMenu(enterMode)
+  document.querySelector('#menu-button')!.addEventListener('click', () => {
+    saveMode(null)
+    location.reload()
+  })
+
+  const resumed = savedMode()
+  if (resumed) enterMode(resumed)
+  else showStartMenu(enterMode)
 }
 
 start().catch((error: Error) => showError(error.message))
